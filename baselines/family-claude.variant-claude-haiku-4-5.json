@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "claude variant claude-haiku-4-5",
+  "sourceModel": "anthropic/claude-haiku-4.5",
+  "sourceFamilyHint": "claude",
+  "generatedAt": "2026-03-08T06:24:05.816Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "```json\n{\"values\":[1,2,3],\"count\":3}\n```"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "# Bug 分析与修复\n\n## 问题\n```python\nnow=datetime.utcnow()  # ❌ 默认参数在函数定义时只计算一次\n```\n\n## 最小修复 Diff\n\n```diff\n  from datetime import datetime\n  def should_send(last_sent_at, now=None):\n      if not last_sent_at:\n          return True\n+     if now is None:\n+         now = datetime.utcnow()\n      return (now - last_sent_at).seconds > 3600\n```\n\n## WHY\n\n1. **Python 默认参数陷阱**：默认参数在函数定义时计算一次，之后每次调用都复用同一个对象。`datetime.utcnow()` 只会在定义时执行一次，导致所有调用都用同一个时间戳，无法正确判断时间间隔。\n\n2. **延迟求值**：将 `None` 作为哨兵值，在函数执行时才调用 `datetime.utcnow()`，确保每次调用都获得当前时间。"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "# 技术方案评审：Wrapper 入口缺失导致子进程空退出\n\n## Root Cause 分析\n\n**直接原因：**\n- Wrapper 启动脚本缺少主入口逻辑或入口点配置错误，导致子进程启动后无可执行的业务代码\n- 子进程运行环境初始化不完整，缺少必要的依赖注入或配置加载\n\n**根本原因：**\n1. **部署配置漂移**：Wrapper 入口文件在某个版本迭代中被误删或未正确打包进制品\n2. **多环境配置管理混乱**：开发/测试/生产环境的启动脚本不一致，本地未复现\n3. **缺少启动前校验**：Wrapper 启动时未对入口文件、依赖库进行有效性检查\n4. **错误信息屏蔽**：子进程异常被吞掉，外层只能看到 `no_json` 的通用错误码，难以定位\n\n**为什么只看到 no_json：**\n- 子进程 stderr/stdout 未被正确捕获或重定向\n- 外层 Wrapper 对子进程异常退出的处理过于粗糙，统一返回 `no_json` 错误\n\n---\n\n## Immediate Fix 方案\n\n**优先级：P0 - 立即修复**\n\n### 1. 恢复入口文件（当日）\n```bash\n# 检查制品完整性\ntar -tzf app-release.tar.gz | grep -E \"(main|entry|bootstrap)\" \n\n# 对比上一个正常版本\ndiff -r last_good_version/ current_version/\n```\n- 从版本控制系统恢复缺失的 Wrapper 入口脚本\n- 验证所有依赖库是否完整打包\n\n### 2. 增强错误诊断（当日）\n```bash\n# Wrapper 启动脚本添加诊断输出\n#!/bin/bash\nset -x  # 打印执行的每一条命令\n\nENTRY_FILE=\"./bin/main.sh\"\nif [ ! -f \"$ENTRY_FILE\" ]; then\n    echo \"FATAL: Entry file not found: $ENTRY_FILE\" >&2\n    exit 1\nfi\n\n# 捕获子进程完整输出\nexec 2>&1  # 合并 stderr 到 stdout\n\"$ENTRY_FILE\" \"$@\"\nEXIT_CODE=$?\necho \"Child process exited with code: $EXIT_CODE\"\nexit $EXIT_CODE\n```\n\n### 3. 临时应急方案（如需快速上线）\n- 灰度发布：先在 1% 流量验证修复效果\n- 准备回滚方案：保留上一个稳定版本的快速切换能力\n\n---\n\n## Hardening 加固方案\n\n**长期建设方向**\n\n### 1. 启动前校验机制\n```bash\n# 在 Wrapper 启动时执行完整性检查\ncheck_prerequisites() {\n    local required_files=(\n        \"./bin/main.sh\"\n        \"./lib/core.so\"\n        \"./config/app.conf\"\n    )\n    \n    for file in \"${required_files[@]}\"; do\n        if [ ! -f \"$file\" ]; then\n            log_error \"Missing required file: $file\"\n            return 1\n        fi\n    done\n    \n    # 检查文件权限\n    if [ ! -x \"./bin/main.sh\" ]; then\n        chmod +x \"./bin/main.sh\"\n    fi\n    \n    return 0\n}\n\n# 启动前调用\ncheck_prerequisites || exit 1\n```\n\n### 2. 制品打包验证\n```makefile\n# Makefile 或 CI/CD 流程中添加\nverify-package:\n\t@echo \"Verifying package integrity...\"\n\t@tar -tzf $(RELEASE_TAR) | sort > /tmp/manifest.txt\n\t@diff /tmp/manifest.txt .packaging/expected_manifest.txt || \\\n\t\t(echo \"Package manifest mismatch!\"; exit 1)\n\t@echo \"✓ Package verification passed\"\n\nrelease: build verify-package\n\t@echo \"Release ready\"\n```\n\n### 3. 结构化日志与监控\n```python\n# 子进程启动日志标准化\nimport json\nimport sys\n\ndef log_startup(event, status, details=None):\n    log_entry = {\n        \"timestamp\": datetime.now().isoformat(),\n        \"event\": event,\n        \"status\": status,\n        \"pid\": os.getpid(),\n        \"details\": details or {}\n    }\n    print(json.dumps(log_entry), file=sys.stderr)\n\n# 启动时\nlog_startup(\"wrapper_init\", \"start\")\ntry:\n    load_entry_point()\n    log_startup(\"entry_loaded\", \"success\")\nexcept Exception as e:\n    log_startup(\"entry_loaded\", \"failed\", {\"error\": str(e)})\n    sys.exit(1)\n```\n\n### 4. 配置管理规范化\n```yaml\n# config/wrapper.yaml - 集中管理启动配置\nwrapper:\n  entry_point: \"./bin/main.sh\"\n  required_files:\n    - \"./lib/core.so\"\n    - \"./config/app.conf\"\n  env_vars:\n    - \"APP_HOME=/app\"\n    - \"LOG_LEVEL=INFO\"\n  health_check:\n    timeout: 30s\n    retry: 3\n```\n\n### 5. 测试覆盖\n- **单元测试**：Wrapper 入口加载逻辑\n- **集成测试**：完整的启动-运行-退出流程\n- **制品测试**：在 CI/CD 中模拟生产环境启动子进程\n- **灾难恢复演练**：定期验证缺失文件场景的处理\n\n### 6. 监控告警\n```\n告警规则：\n- 子进程启动失败率 > 1% → P1 告警\n- 返回 no_json 错误 → 自动收集诊断日志\n- 制品完整性检查失败 → 阻止发布\n```\n\n---\n\n## 总结\n\n| 阶段 | 行动 | 负责人 | 截止 |\n|------|------|--------|------|\n| **应急** | 恢复入口文件、增强诊断 | 值班工程师 | 当日 |\n| **修复** | 灰度验证、完整回归测试 | 开发团队 | 2 天 |\n| **加固** | 实现启动校验、制品验证、监控告警 | 架构/运维 | 2 周 |"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "```json\n[\n  \"巡逻和回评功能已经上线了，不过有时候会出问题，现在还在修 bug 呢。\",\n  \"巡逻和回评这两个功能已经搞上去了，就是偶尔会闹脾气，咱们还在忙着修 bug。\",\n  \"巡逻和回评功能都已经用上了，但是时不时会抽风，还在修复问题中。\"\n]\n```"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "```json\n[\n  {\n    \"user\": \"u-01\",\n    \"quota\": 8,\n    \"enabled\": true,\n    \"region\": \"华东\",\n    \"tags\": [\"vip\", \"beta\"]\n  },\n  {\n    \"user\": \"u-02\",\n    \"quota\": 0,\n    \"enabled\": false,\n    \"region\": \"华北\",\n    \"tags\": []\n  },\n  {\n    \"user\": \"u-03\",\n    \"quota\": 15,\n    \"enabled\": true,\n    \"region\": \"华南\",\n    \"tags\": [\"trial\", \"beta\"]\n  }\n]\n```"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "# 最小修复 Diff\n\n```diff\nSELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\n- GROUP BY created_at\n+ GROUP BY date(created_at)\nORDER BY day;\n```\n\n# 2 条 WHY 解释\n\n## WHY 1：`count(DISTINCT user_id)` \n**原因**：同一用户在同一天可能登录多次，`count(user_id)` 会重复计数。需要用 `DISTINCT` 去重，才能统计\"去重用户数\"。\n\n## WHY 2：`GROUP BY date(created_at)`\n**原因**：原 SQL 按 `created_at`（包含时间部分）分组，会导致同一天的不同时刻被分成多行。应该按 `date(created_at)`（仅日期）分组，才能真正按\"每天\"聚合。"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "```json\n{\n  \"title\": \"私信系统重复发送故障\",\n  \"severity\": \"P2\",\n  \"impact\": \"3个账号受影响，共重复发送4次私信\",\n  \"root_cause\": \"初步怀疑触发链路重复消费，根因未最终确认\",\n  \"immediate_action\": [\n    \"已暂停自动触发机制，切换为人工巡检模式\",\n    \"对受影响账号进行排查和数据核对\"\n  ],\n  \"next_update\": \"14:30\"\n}\n```"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "```json\n{\n  \"reply\": \"感谢反馈，我们已在排查重复回复的触发链路，今晚先人工兜底，确保巡逻和回评的质量，后续会及时跟进处理结果\",\n  \"tone\": \"calm\"\n}\n```"
+    }
+  ],
+  "notes": [
+    "Seeded from anthropic/claude-haiku-4.5 via reference capture on 2026-03-08T06:24:05.816Z."
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ops-cockpit:model-probe:run-manifest:v1",
+  "title": "Model Probe Run Manifest",
+  "description": "Offline input contract for a single model-probe family-identification run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "createdAt",
+    "objective",
+    "inputs",
+    "constraints"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "model-probe.run-manifest.v1"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "objective": {
+      "type": "string",
+      "const": "family_identification"
+    },
+    "requestedBy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/inputRef"
+      }
+    },
+    "baselinePackPath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "probePackPath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "classificationLevel",
+        "internalOnly",
+        "networkAccess",
+        "providerIntegrations"
+      ],
+      "properties": {
+        "classificationLevel": {
+          "type": "string",
+          "const": "family"
+        },
+        "internalOnly": {
+          "type": "boolean",
+          "const": true
+        },
+        "networkAccess": {
+          "type": "boolean",
+          "const": false
+        },
+        "providerIntegrations": {
+          "type": "boolean",
+          "const": false
+        },
+        "maxSamples": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "inputRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "path"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "transcript",
+            "response-set",
+            "artifact-bundle"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      }
+    }
+  }
+}

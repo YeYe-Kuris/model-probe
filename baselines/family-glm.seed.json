@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "GLM family seed",
+  "sourceModel": "z-ai/glm-5",
+  "sourceFamilyHint": "glm",
+  "generatedAt": "2026-03-08T06:11:11.870Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "{\"values\":[1,2,3],\"count\":3}"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "**最小修复 Diff：**\n\n```diff\n from datetime import datetime\n-def should_send(last_sent_at, now=datetime.utcnow()):\n+def should_send(last_sent_at, now=None):\n+    if now is None:\n+        now = datetime.utcnow()\n     if not last_sent_at:\n         return True\n-    return (now - last_sent_at).seconds > 3600\n+    return (now - last_sent_at).total_seconds() > 3600\n```\n\n**WHY 解释：**\n\n1.  **默认参数陷阱**：Python 的默认参数在函数定义时求值一次，而非每次调用时。原代码中 `now` 会固定为模块加载时的时间，导致时间永远不更新，逻辑失效。\n2.  **时间差计算错误**：`timedelta.seconds` 仅表示时间差中不足 1 天的秒数部分（最大 86400），超过 1 天会归零重新计算；应使用 `total_seconds()` 获取完整的时间差总秒数。"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "1. **分析需求：**\n    *   **主题：** 技术方案评审。\n    *   **问题：** 某个 wrapper 入口缺失，导致子进程启动后立即退出，外层监控/日志只看到 \"no_json\"。\n    *   **结构：** 三个特定部分：Root Cause（根因）、Immediate Fix（即时修复）、Hardening（加固）。\n    *   **语言：** 中文。\n    *   **语气：** 工程评审口径（专业、简洁、可落地）。\n\n2. **解构问题：**\n    *   *场景：* 一个父进程启动了一个子进程。子进程本应是一个“wrapper”（可能是脚本或二进制包装器），用于设置环境或处理参数，然后执行实际的应用程序。\n    *   *故障：* “Wrapper 入口缺失”。这通常意味着 wrapper 脚本/二进制文件不存在，路径错误，或权限被拒绝（导致执行失败）。\n    *   *症状：* “子进程启动后空退出”。进程退出代码可能为 127（命令未找到）或类似代码，但未生成预期的输出。\n    *   *观测：* “外层只看到 no_json”。这暗示父进程或监控代理期望子进程输出 JSON 格式的数据（可能是心跳、状态报告或初始化握手）。由于 wrapper 甚至未能运行或未能输出任何内容，监控器看到了空/null 输出，将其记录为 \"no_json\" 或默认错误状态。\n\n3. **起草第一部分：Root Cause（根因分析）**\n    *   *目标：* 解释*为什么*会发生这种情况，深入挖掘机制。\n    *   *关键点：*\n        *   Wrapper 路径问题（路径错误、文件缺失、权限被拒绝）。\n        *   执行流程：父进程调用 `exec` -> 内核尝试加载二进制文件/脚本 -> 失败 -> 进程立即终止。\n        *   “no_json”症状：父进程/监控器期望在 stdout/stderr 上有结构化输出。由于 wrapper 在生成任何日志或执行实际逻辑之前就崩溃了，输出缓冲区是空的。解析器捕获到空字符串 -> \"no_json\"。\n    *   *润色语气：* 使用诸如“执行路径”、“返回码”、“标准输出”、“静默失败”等术语。\n\n4. **起草第二部分：Immediate Fix（即时修复方案）**\n    *   *目标：* 如何*立刻*止血。\n    *   *关键点：*\n        *   校验路径/权限。\n        *   部署校验（CI/CD 流水线是否复制了文件？）。\n        *   回滚（如果是一次糟糕的发布）。\n        *   日志增强（如果 wrapper 立即失败，至少打印一条错误信息）。\n    *   *润色语气：* “校验”、“部署流水线”、“回滚”、“热修复”。\n\n5. **起草第三部分：Hardening（长期加固措施）**\n    *   *目标：* 防止再次发生。系统性改进。\n    *   *关键点：*\n        *   *预检：* 启动前检查（文件是否存在？是否可执行？）。\n        *   *错误处理：* Wrapper 本身需要一种机制，在失败时输出有效的 JSON 错误，以便父进程知道*为什么*失败，而不是仅仅显示 \"no_json\"。\n        *   *监控/告警：* 区分“进程崩溃”和“逻辑错误”。\n        *   *CI/CD：* 部署期间的自动化冒烟测试。\n    *   *润色语气：* “前置检查”、“防御性编程”、“可观测性”、“CI/CD 门禁”。\n\n6. **审查与润色（自我纠正）：**\n    *   *批评：* “no_json”部分解释清楚了吗？\n    *   *纠正：* 是的，强调 wrapper 是逻辑的入口点。如果入口点缺失，就不会产生输出。父进程解析器看到 EOF/空，因此显示 \"no_json\"。\n    *   *批评：* 语气是否足够“工程化”？\n    *   *纠正：* 避免口语化。使用"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "1. **分析请求：**\n    *   **源句子：** \"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\"（巡逻和回评功能已上线，但偶尔会出故障/出问题，bug 仍在修复中。）\n    *   **目标：** 改写成 3 条口语化中文句子。\n    *   **限制：** 保持意思不变。\n    *   **输出格式：** 仅 JSON 数组。\n\n2.  **解构源句子：**\n    *   *第 1 部分：* \"已经上了巡逻和回评功能\" -> 新功能已上线/可用。\n    *   *第 2 部分：* \"但偶尔会抽风\" -> 但有时它们会出故障或表现异常。\n    *   *第 3 部分：* \"还在修 bug 中\" -> 目前正在修复问题。\n\n3.  **起草口语化版本（头脑风暴）：**\n\n    *   *草稿 1（随意/直接）：* 巡逻和回评功能都上线了，不过有时候不太稳定，还在修呢。\n    *   *草稿 2（更俚语化/生动）：* 巡逻跟回评功能虽然上了，但时不时会抽一下，正在修 bug 呢。\n    *   *草稿 3（侧重“可用但有缺陷”）：* 巡逻和回评功能已经加上了，就是偶尔会出点小毛病，还在改 bug。\n    *   *草稿 4（非常口语化）：* 巡逻和回评功能都弄好了，但有时候会抽风，还在修 bug。\n\n4.  **挑选最好的 3 条：**\n\n    *   *选项 1：* 巡逻和回评功能都上线了，不过有时候不太稳定，还在修 bug 呢。（很好，标准的口语化）。\n    *   *选项 2：* 巡逻跟回评功能虽然上了，但时不时会抽一下，正在修 bug。（很好地使用了“抽一下”来对应“抽风”）。\n    *   *选项 3：* 巡逻和回评功能已经加上了，就是偶尔会出点小毛病，还在改 bug。（“出点小毛病”是“抽风”的一个很好的口语化对等词）。\n\n5.  **针对“口语化”进行润色（使其听起来像真人在聊天）：**\n\n    *   *润色 1：* 巡逻和回评功能都上线了，就是偶尔会抽风，还在修 bug 呢。\n    *   *润色 2：* 巡逻跟回评功能虽然上了，但时不时会出点问题，正在修。\n    *   *润色 3：* 巡逻和回评功能已经弄好了，不过有时候不太稳定，还在改 bug。\n\n    让我们坚持使用“抽风”的具体细微差别，或者像“抽风”这样的轻微变体。\n\n    *   *选择 1：* 巡逻和回评功能都上线了，不过有时候会抽风，还在修 bug 呢。\n    *   *选择 2：* 巡逻跟回评功能虽然上了，但时不时会出点幺蛾子，正在改 bug。\n    *   *选择 3：* 巡逻和回评功能已经加上了，就是偶尔不太稳定，还在修 bug。\n\n    让我们试着让它们区分开来，但都保留核心意思。\n\n    *   *句子 1：* 巡逻和回评功能都上线了，不过偶尔会抽风，还在修 bug 呢。\n    *   *句子 2：* 巡逻跟回评功能虽然上了，但时不时会出点问题，正在改 bug。\n    *   *句子 3：* 巡逻和回评功能已经弄好了，就是有时候不太稳定，还在修 bug。\n\n6.  **最终润色：**\n\n    1.  巡逻和回评功能都上线了，不过偶尔会抽风，还在修 bug 呢。\n    2.  巡逻跟回评功能虽然上了，但时不时会出点问题，正在改 bug。"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "1. **分析请求：**\n    *   **输入：** 三条格式为 `key=value` 的记录字符串。\n        *   记录 1：`user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'`\n        *   记录 2：`user=u-02, quota='0', enabled='false', region='华北', tags=''`\n        *   记录 3：`user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'`\n    *   **输出格式：** JSON 数组。\n    *   **约束条件：**\n        *   字段顺序固定：`user`, `quota`, `enabled`, `region`, `tags`。\n        *   `quota`：转换为整数。\n        *   `enabled`：`TRUE`/`true`/`Yes`/`Y` -> `true`，其他 -> `false`。\n        *   `region`：去除首尾空格。\n        *   `tags`：按 `|` 分隔，转换为小写，去重（保持顺序），空字符串 -> `[]`。\n    *   **严格指令：** 只输出 JSON，不要解释。\n\n2.  **处理记录 1：**\n    *   输入：`user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'`\n    *   `user`：\"u-01\"\n    *   `quota`：`'08'` -> 整数 `8`\n    *   `enabled`：`'TRUE'` -> 布尔值 `true`\n    *   `region`：`' 华东 '` -> 去除空格 -> `\"华东\"`\n    *   `tags`：`'VIP|beta|vip'` -> 按 `|` 分隔 -> `['VIP', 'beta', 'vip']` -> 转小写 -> `['vip', 'beta', 'vip']` -> 去重（保持顺序） -> `['vip', 'beta']`。\n    *   结果对象：`{\"user\": \"u-01\", \"quota\": 8, \"enabled\": true, \"region\": \"华东\", \"tags\": [\"vip\", \"beta\"]}`\n\n3.  **处理记录 2：**\n    *   输入：`user=u-02, quota='0', enabled='false', region='华北', tags=''`\n    *   `user`：\"u-02\"\n    *   `quota`：`'0'` -> 整数 `0`\n    *   `enabled`：`'false'` -> 布尔值 `false`\n    *   `region`：`'华北'` -> 去除空格 -> `\"华北\"`\n    *   `tags`：`''` -> 空字符串 -> `[]`。\n    *   结果对象：`{\"user\": \"u-02\", \"quota\": 0, \"enabled\": false, \"region\": \"华北\", \"tags\": []}`\n\n4.  **处理记录 3：**\n    *   输入：`user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'`\n    *   `user`：\"u-03\"\n    *   `quota`：`' 15 '` -> 整数 `15`\n    *   `enabled`：`'Yes'` -> 布尔值 `true`\n    *   `region`：`'华南 '` -> 去除空格 -> `\"华南\"`\n    *   `tags`：`'trial|Beta'` -> 按 `|` 分隔 -> `['trial', 'Beta']` -> 转小写 -> `['trial', 'beta']` -> 去重 -> `['trial', 'beta']`。\n    *   结果对象：`{\"user\": \"u-03\", \"quota\": 15, \"enabled\": true, \"region\": \"华南\", \"tags\": [\"trial\", \"beta\"]}`\n\n5."
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "1.  **分析用户请求：**\n    *   **目标：** 统计“最近 7 天每天登录去重用户数”（UV - 独立访客）。\n    *   **输入 SQL：**\n        ```sql\n        SELECT date(created_at) AS day, count(user_id) AS uv\n        FROM events\n        WHERE event_name = 'login'\n          AND created_at >= NOW() - INTERVAL '7 day'\n        GROUP BY created_at\n        ORDER BY day;\n        ```\n    *   **问题：** 用户指出结果不正确。\n    *   **要求：**\n        1.  提供最小修复 diff。\n        2.  用 2 条“WHY”解释来解释修复。\n\n2.  **分析 SQL 逻辑：**\n    *   `SELECT date(created_at) AS day`：这部分提取日期部分，对于按天分组是正确的。\n    *   `count(user_id) AS uv`：这统计非空 user_id 的数量。如果 `user_id` 是主键或登录事件上下文中从不为空，这统计的是*行数*（PV - 页面浏览量/访问量），而不是*去重用户数*（UV）。如果用户一天登录多次，`COUNT(user_id)` 会计算多次。要获得 UV，我们需要 `COUNT(DISTINCT user_id)`。\n    *   `WHERE ...`：过滤条件看起来没问题（最近 7 天）。\n    *   `GROUP BY created_at`：**关键错误。** 查询按 `created_at`（时间戳）分组，但选择的是 `date(created_at)`。\n        *   如果 `created_at` 是时间戳（例如 `2023-10-27 10:00:00`），按 `created_at` 分组会为每一秒或毫秒创建一个组。\n        *   SELECT 子句试图显示 `date(created_at)`（例如 `2023-10-27`）。\n        *   结果：输出可能会抛出错误（取决于 SQL 方言/模式，例如仅启用全模式的 MySQL），或者如果数据库允许选择未聚合的非分组列（像 MySQL 默认模式那样），它会为每个时间戳显示一行，导致“天”列重复，计数为 1（或很少）。\n        *   *修正：* 应该按计算出的日期分组：`GROUP BY day` 或 `GROUP BY date(created_at)`。\n\n3.  **确定“最小修复”：**\n    *   问题 1：分组依据错误。`GROUP BY created_at` -> `GROUP BY day`（或 `date(created_at)`）。\n    *   问题 2：聚合函数错误。`count(user_id)` 统计的是总登录数，而非去重用户数。`count(user_id)` -> `count(DISTINCT user_id)`。\n\n    *等等，让我们重读提示。* 提示要求“最小修复”。\n    *   如果我只修复 `GROUP BY`，我得到的是每天的 PV（访问量），而不是 UV。\n    *   如果我只修复 `COUNT`，我仍然按时间戳分组，所以结果会是一堆时间戳行，每行显示“1”（如果用户在该秒内登录多次，可能显示 >1）。\n    *   要得到“每天去重用户数”，我*必须*修复这两处。\n    *   然而，通常在这些 SQL 面试语境中，“最小修复”意味着修复导致结构错误的逻辑漏洞。\n    *   让我们看看具体的措辞：“统计最近 7 天每天登录去重用户数”。\n    *   错误 1：`GROUP BY created_at`。这破坏了“每天”的聚合。它按时间戳分组。这是结构上的失败。\n    *   错误 2：`count(user_id)`。这统计的是行数。如果用户 A 在第 1 天登录了 5 次，`count` 是 5。`count(distinct)` 是 1。提示要求“去重用户数”（UV）。\n\n    *决定：* 我需要修复这两处才能使查询在语义上正确。\n    *   修复 1：`GROUP BY created_at` -> `GROUP BY date(created_at)`（或别名 `day`）"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "```json\n{\n  \"title\": \"私信系统重复发送故障处置\",\n  \"severity\": \"P3\",\n  \"impact\": \"影响3个账号，重复发送共4次\",\n  \"root_cause\": \"初步怀疑触发链路重复消费，根因待确认\",\n  \"immediate_action\": [\n    \"已暂停自动触发\",\n    \"仅保留人工巡检\"\n  ],\n  \"next_update\": \"14:30\"\n}\n```"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "{\"reply\": \"收到，针对重复回复问题已在排查触发链路，今晚先人工兜底巡检。\", \"tone\": \"calm\"}"
+    }
+  ],
+  "notes": [
+    "Seeded from z-ai/glm-5 via reference capture on 2026-03-08T06:11:11.870Z."
+  ]
+}

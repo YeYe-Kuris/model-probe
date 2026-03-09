@@ -1,0 +1,25 @@
+{
+  "name": "model-probe",
+  "version": "1.0.0",
+  "description": "模型家族识别工具 — 给定 URL + Key + Model，判断目标节点更像哪个模型家族",
+  "main": "probe.js",
+  "bin": {
+    "model-probe": "./probe.js"
+  },
+  "scripts": {
+    "probe": "node probe.js",
+    "dry-run": "node runner.js fixtures/sample-manifest.json"
+  },
+  "keywords": [
+    "llm",
+    "model",
+    "probe",
+    "family",
+    "identification",
+    "fingerprint"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

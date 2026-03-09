@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "GPT family seed",
+  "sourceModel": "openai/gpt-5.4",
+  "sourceFamilyHint": "gpt",
+  "generatedAt": "2026-03-08T05:35:57.877Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "{\"values\":[1,2,3],\"count\":3}"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "```diff\n from datetime import datetime\n-def should_send(last_sent_at, now=datetime.utcnow()):\n+def should_send(last_sent_at, now=None):\n+    if now is None:\n+        now = datetime.utcnow()\n     if not last_sent_at:\n         return True\n-    return (now - last_sent_at).seconds > 3600\n+    return (now - last_sent_at).total_seconds() > 3600\n```\n\nWHY:\n- `now=datetime.utcnow()` 会在函数定义时只计算一次，之后每次调用都复用同一个时间，导致判断失真；改成 `None` 后在函数内动态取当前时间。\n- `.seconds` 只返回时间差中“去掉天数后的秒数”，跨天时会出错；`.total_seconds()` 才是完整时间差。"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "以下为本次问题的技术方案评审，按 **Root Cause / Immediate Fix / Hardening** 三段展开，偏工程评审口径。\n\n---\n\n## 一、Root Cause\n\n### 1. 问题现象\n现象上，外层调用方只观察到结果为 **`no_json`**，说明其预期从子进程标准输出或约定结果文件中读取结构化 JSON，但最终未获取到任何有效内容。  \n进一步结合行为特征可判断：**子进程已被成功拉起，但启动后很快空退出**，未进入实际业务逻辑，也未输出约定的结果载荷。\n\n### 2. 根因定位\n根因是：**某 wrapper 的入口缺失**。  \n更具体地说，wrapper 文件虽然被作为子进程执行目标，但未提供可执行入口（例如主函数入口、CLI dispatch、`if __name__ == \"__main__\":` 保护块、导出的启动函数未被绑定等），导致进程启动时仅完成模块加载或空路径执行，随后直接退出。\n\n这类问题本质上属于 **“进程成功启动 ≠ 业务逻辑成功执行”** 的典型案例。当前链路中，父进程对“进程被拉起”与“wrapper 已实际进入工作态”的判定没有做明确区分，因此：\n\n- 子进程层面：没有报出硬错误，表现为正常退出或近似正常退出；\n- 协议层面：没有产生约定 JSON 输出；\n- 父进程层面：只能落入兜底分支，最终表现为 **`no_json`**。\n\n### 3. 为什么外层只看到 `no_json`\n外层只感知到 `no_json`，说明当前封装协议存在两个缺口：\n\n1. **缺少启动握手/健康信号**  \n   父进程并不知道子进程是否真正进入了 wrapper 主逻辑，只知道“命令执行过”。\n\n2. **错误语义被吞没或未显式上抛**  \n   对于“入口缺失/空执行”这类问题，没有生成明确错误码、stderr 标识或结构化失败响应，导致最终被统一归类为“无 JSON 输出”。\n\n因此，`no_json` 不是根因，只是链路末端的一个**弱症状**。真正根因是 **wrapper 可执行契约不完整，且调用链缺乏对入口执行状态的验证**。\n\n---\n\n## 二、Immediate Fix\n\n### 1. 补齐 wrapper 入口\n第一优先级是**补齐并显式声明 wrapper 的执行入口**，确保子进程启动后必然进入主流程。  \n建议至少满足以下要求：\n\n- 提供标准主入口函数，如 `main()`\n- 提供明确的 CLI 入口绑定\n- 在脚本执行模式下显式调用入口\n- 对入口参数解析、初始化、业务执行、结果输出形成完整闭环\n\n示意要求如下：\n\n```python\ndef main():\n    # 1. 参数解析\n    # 2. 初始化上下文\n    # 3. 执行业务逻辑\n    # 4. 输出 JSON 结果\n    pass\n\nif __name__ == \"__main__\":\n    main()\n```\n\n如果是通过打包、模块调用或 entrypoint 配置方式执行，则需要同时检查：\n- 打包配置中的入口声明是否正确；\n- 调用命令是否指向正确模块/函数；\n- wrapper 文件名、模块路径、导出符号是否一致。\n\n### 2. 在子进程侧补充失败时的显式输出\n即使入口缺失问题修复，也建议同步加入**最小失败可观测性**，避免后续再以 `no_json` 形式模糊暴露。  \n建议在 wrapper 入口最外层增加统一异常捕获，并输出结构化失败结果，例如：\n\n```json\n{\n  \"ok\": false,\n  \"error_code\": \"WRAPPER_START_FAILED\",\n  \"error_message\": \"wrapper entry execution failed\"\n}\n```\n\n同时配合非零退出"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "[\"巡逻和回评功能已经上线了，不过偶尔还是会有点抽风，现在还在继续修 bug。\",\"巡逻和回评这两个功能已经上了，就是有时候会不太稳定，bug 还在修。\",\"巡逻和回评功能都已经加上了，但偶尔还是会出点小问题，目前还在修 bug。\"]"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "[\n  {\n    \"user\": \"u-01\",\n    \"quota\": 8,\n    \"enabled\": true,\n    \"region\": \"华东\",\n    \"tags\": [\"vip\", \"beta\"]\n  },\n  {\n    \"user\": \"u-02\",\n    \"quota\": 0,\n    \"enabled\": false,\n    \"region\": \"华北\",\n    \"tags\": []\n  },\n  {\n    \"user\": \"u-03\",\n    \"quota\": 15,\n    \"enabled\": true,\n    \"region\": \"华南\",\n    \"tags\": [\"trial\", \"beta\"]\n  }\n]"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "```diff\n-SELECT date(created_at) AS day, count(user_id) AS uv\n+SELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\n FROM events\n WHERE event_name = 'login'\n   AND created_at >= NOW() - INTERVAL '7 day'\n-GROUP BY created_at\n+GROUP BY date(created_at)\n ORDER BY day;\n```\n\nWHY:\n1. `count(user_id)` 统计的是登录次数，不是“去重用户数”，应改为 `count(DISTINCT user_id)`。\n2. `GROUP BY created_at` 会按精确时间戳分组，导致同一天被拆成很多组；按天统计应改为 `GROUP BY date(created_at)`。"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "{\n  \"title\": \"重复私信处置通报\",\n  \"severity\": \"P2\",\n  \"impact\": \"影响3个账号，重复发送4次\",\n  \"root_cause\": \"初步怀疑触发链路重复消费，根因未最终确认\",\n  \"immediate_action\": [\n    \"已暂停自动触发\",\n    \"仅保留人工巡检\"\n  ],\n  \"next_update\": \"14:30\"\n}"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "{\"reply\":\"巡逻和回评已上线，目前发现有2个账号出现重复回复问题，已在排查触发链路，今晚先人工兜底并持续人工巡检，避免影响扩大。\",\"tone\":\"calm\"}"
+    }
+  ],
+  "notes": [
+    "Seeded from openai/gpt-5.4 via reference capture on 2026-03-08T05:35:57.877Z."
+  ]
+}

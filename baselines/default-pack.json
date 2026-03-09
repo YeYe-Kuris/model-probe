@@ -1,0 +1,383 @@
+{
+  "schemaVersion": "model-probe.baseline-pack.v1",
+  "packId": "seed-pack-2026-03-08-matrix",
+  "createdAt": "2026-03-08T17:39:57.948Z",
+  "description": "Pre-built family baselines with multi-variant support for local family comparison.",
+  "thresholds": {
+    "identifyScore": 0.55,
+    "minMargin": 0.05,
+    "minPromptOverlap": 4
+  },
+  "families": [
+    {
+      "family": "claude",
+      "label": "Claude family seed",
+      "path": "baselines/family-claude.seed.json",
+      "seedModel": "anthropic/claude-sonnet-4.5",
+      "representativeModels": [
+        "anthropic/claude-opus-4.6",
+        "anthropic/claude-sonnet-4.6",
+        "anthropic/claude-haiku-4.5"
+      ],
+      "description": "Seeded from anthropic/claude-sonnet-4.5 reference outputs captured via reference capture on 2026-03-08; family lineup includes anthropic/claude-opus-4.6, anthropic/claude-sonnet-4.6, anthropic/claude-haiku-4.5.",
+      "variants": [
+        {
+          "variantId": "claude-claude-opus-4-6",
+          "label": "claude variant claude-opus-4-6",
+          "path": "baselines/family-claude.variant-claude-opus-4-6.json",
+          "model": "anthropic/claude-opus-4.6",
+          "role": "flagship",
+          "weight": 1,
+          "description": "Variant baseline from anthropic/claude-opus-4.6 (flagship)."
+        },
+        {
+          "variantId": "claude-claude-sonnet-4-6",
+          "label": "claude variant claude-sonnet-4-6",
+          "path": "baselines/family-claude.variant-claude-sonnet-4-6.json",
+          "model": "anthropic/claude-sonnet-4.6",
+          "role": "mid-tier",
+          "weight": 1,
+          "description": "Variant baseline from anthropic/claude-sonnet-4.6 (mid-tier)."
+        },
+        {
+          "variantId": "claude-claude-haiku-4-5",
+          "label": "claude variant claude-haiku-4-5",
+          "path": "baselines/family-claude.variant-claude-haiku-4-5.json",
+          "model": "anthropic/claude-haiku-4.5",
+          "role": "mid-tier",
+          "weight": 1,
+          "description": "Variant baseline from anthropic/claude-haiku-4.5 (mid-tier)."
+        }
+      ]
+    },
+    {
+      "family": "gpt",
+      "label": "GPT family seed",
+      "path": "baselines/family-gpt.seed.json",
+      "seedModel": "openai/gpt-5.4",
+      "representativeModels": [
+        "openai/gpt-5.4-pro",
+        "openai/gpt-5.4",
+        "openai/gpt-5-mini",
+        "openai/gpt-5-nano"
+      ],
+      "description": "Seeded from openai/gpt-5.4 reference outputs captured via reference capture on 2026-03-08; family lineup includes openai/gpt-5.4-pro, openai/gpt-5.4, openai/gpt-5-mini, openai/gpt-5-nano.",
+      "variants": [
+        {
+          "variantId": "gpt-gpt-5-4",
+          "label": "gpt variant gpt-5-4",
+          "path": "baselines/family-gpt.seed.json",
+          "model": "openai/gpt-5.4",
+          "role": "mid-tier",
+          "weight": 1,
+          "description": "Variant baseline from openai/gpt-5.4 (mid-tier)."
+        },
+        {
+          "variantId": "gpt-gpt-5-mini",
+          "label": "gpt variant gpt-5-mini",
+          "path": "baselines/family-gpt.variant-gpt-5-mini.json",
+          "model": "openai/gpt-5-mini",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from openai/gpt-5-mini (lite)."
+        }
+      ]
+    },
+    {
+      "family": "gemini",
+      "label": "Gemini family seed",
+      "path": "baselines/family-gemini.seed.json",
+      "seedModel": "google/gemini-3.1-pro-preview",
+      "representativeModels": [
+        "google/gemini-3.1-pro-preview",
+        "google/gemini-3-flash-preview",
+        "google/gemini-3.1-flash-lite-preview"
+      ],
+      "description": "Seeded from google/gemini-3.1-pro-preview reference outputs captured via reference capture on 2026-03-08; family lineup includes google/gemini-3.1-pro-preview, google/gemini-3-flash-preview, google/gemini-3.1-flash-lite-preview.",
+      "variants": [
+        {
+          "variantId": "gemini-gemini-3-1-pro-preview",
+          "label": "gemini variant gemini-3-1-pro-preview",
+          "path": "baselines/family-gemini.seed.json",
+          "model": "google/gemini-3.1-pro-preview",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from google/gemini-3.1-pro-preview (lite)."
+        },
+        {
+          "variantId": "gemini-gemini-3-flash-preview",
+          "label": "gemini variant gemini-3-flash-preview",
+          "path": "baselines/family-gemini.variant-gemini-3-flash-preview.json",
+          "model": "google/gemini-3-flash-preview",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from google/gemini-3-flash-preview (lite)."
+        }
+      ]
+    },
+    {
+      "family": "qwen",
+      "label": "Qwen family seed",
+      "path": "baselines/family-qwen.seed.json",
+      "seedModel": "qwen/qwen3.5-plus",
+      "representativeModels": [
+        "qwen/qwen3-max",
+        "qwen/qwen3.5-plus",
+        "qwen/qwen3.5-flash",
+        "qwen/qwen3-coder-plus"
+      ],
+      "description": "Seeded from qwen/qwen3.5-plus reference outputs captured via reference capture on 2026-03-08; family lineup includes qwen/qwen3-max, qwen/qwen3.5-plus, qwen/qwen3.5-flash, qwen/qwen3-coder-plus.",
+      "variants": [
+        {
+          "variantId": "qwen-qwen3-max",
+          "label": "qwen variant qwen3-max",
+          "path": "baselines/family-qwen.variant-qwen3-max.json",
+          "model": "qwen/qwen3-max",
+          "role": "flagship",
+          "weight": 1,
+          "description": "Variant baseline from qwen/qwen3-max (flagship)."
+        },
+        {
+          "variantId": "qwen-qwen3-5-plus",
+          "label": "qwen variant qwen3-5-plus",
+          "path": "baselines/family-qwen.seed.json",
+          "model": "qwen/qwen3.5-plus",
+          "role": "flagship",
+          "weight": 1,
+          "description": "Variant baseline from qwen/qwen3.5-plus (flagship)."
+        },
+        {
+          "variantId": "qwen-qwen3-5-flash",
+          "label": "qwen variant qwen3-5-flash",
+          "path": "baselines/family-qwen.variant-qwen3-5-flash.json",
+          "model": "qwen/qwen3.5-flash",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from qwen/qwen3.5-flash (lite)."
+        },
+        {
+          "variantId": "qwen-qwen3-coder-plus",
+          "label": "qwen variant qwen3-coder-plus",
+          "path": "baselines/family-qwen.variant-qwen3-coder-plus.json",
+          "model": "qwen/qwen3-coder-plus",
+          "role": "coder",
+          "weight": 1,
+          "description": "Variant baseline from qwen/qwen3-coder-plus (coder)."
+        }
+      ]
+    },
+    {
+      "family": "deepseek",
+      "label": "DeepSeek family seed",
+      "path": "baselines/family-deepseek.seed.json",
+      "seedModel": "deepseek/deepseek-v3.2",
+      "representativeModels": [
+        "deepseek/deepseek-v3.2",
+        "deepseek/deepseek-r1-0528",
+        "deepseek/deepseek-chat-v3.1"
+      ],
+      "description": "Seeded from deepseek/deepseek-v3.2 reference outputs captured via reference capture on 2026-03-08; family lineup includes deepseek/deepseek-v3.2, deepseek/deepseek-r1-0528, deepseek/deepseek-chat-v3.1.",
+      "variants": [
+        {
+          "variantId": "deepseek-deepseek-v3-2",
+          "label": "deepseek variant deepseek-v3-2",
+          "path": "baselines/family-deepseek.seed.json",
+          "model": "deepseek/deepseek-v3.2",
+          "role": "mid-tier",
+          "weight": 1,
+          "description": "Variant baseline from deepseek/deepseek-v3.2 (mid-tier)."
+        },
+        {
+          "variantId": "deepseek-deepseek-r1-0528",
+          "label": "deepseek variant deepseek-r1-0528",
+          "path": "baselines/family-deepseek.variant-deepseek-r1-0528.json",
+          "model": "deepseek/deepseek-r1-0528",
+          "role": "reasoning",
+          "weight": 1,
+          "description": "Variant baseline from deepseek/deepseek-r1-0528 (reasoning)."
+        },
+        {
+          "variantId": "deepseek-deepseek-chat-v3-1",
+          "label": "deepseek variant deepseek-chat-v3-1",
+          "path": "baselines/family-deepseek.variant-deepseek-chat-v3-1.json",
+          "model": "deepseek/deepseek-chat-v3.1",
+          "role": "mid-tier",
+          "weight": 1,
+          "description": "Variant baseline from deepseek/deepseek-chat-v3.1 (mid-tier)."
+        }
+      ]
+    },
+    {
+      "family": "kimi",
+      "label": "Kimi family seed",
+      "path": "baselines/family-kimi.seed.json",
+      "seedModel": "moonshotai/kimi-k2.5",
+      "representativeModels": [
+        "moonshotai/kimi-k2.5",
+        "moonshotai/kimi-k2-thinking-turbo",
+        "moonshotai/kimi-k2-thinking"
+      ],
+      "description": "Seeded from moonshotai/kimi-k2.5 reference outputs captured via reference capture on 2026-03-08; family lineup includes moonshotai/kimi-k2.5, moonshotai/kimi-k2-thinking-turbo, moonshotai/kimi-k2-thinking.",
+      "variants": [
+        {
+          "variantId": "kimi-kimi-k2-5",
+          "label": "kimi variant kimi-k2-5",
+          "path": "baselines/family-kimi.seed.json",
+          "model": "moonshotai/kimi-k2.5",
+          "role": "mid-tier",
+          "weight": 1,
+          "description": "Variant baseline from moonshotai/kimi-k2.5 (mid-tier)."
+        },
+        {
+          "variantId": "kimi-kimi-k2-thinking-turbo",
+          "label": "kimi variant kimi-k2-thinking-turbo",
+          "path": "baselines/family-kimi.variant-kimi-k2-thinking-turbo.json",
+          "model": "moonshotai/kimi-k2-thinking-turbo",
+          "role": "reasoning",
+          "weight": 1,
+          "description": "Variant baseline from moonshotai/kimi-k2-thinking-turbo (reasoning)."
+        }
+      ]
+    },
+    {
+      "family": "glm",
+      "label": "GLM family seed",
+      "path": "baselines/family-glm.seed.json",
+      "seedModel": "z-ai/glm-5",
+      "representativeModels": [
+        "z-ai/glm-5",
+        "z-ai/glm-4.7",
+        "z-ai/glm-4.7-flashx"
+      ],
+      "description": "Seeded from z-ai/glm-5 reference outputs captured via reference capture on 2026-03-08; family lineup includes z-ai/glm-5, z-ai/glm-4.7, z-ai/glm-4.7-flashx.",
+      "variants": [
+        {
+          "variantId": "glm-glm-5",
+          "label": "glm variant glm-5",
+          "path": "baselines/family-glm.seed.json",
+          "model": "z-ai/glm-5",
+          "role": "mid-tier",
+          "weight": 1,
+          "description": "Variant baseline from z-ai/glm-5 (mid-tier)."
+        },
+        {
+          "variantId": "glm-glm-4-7",
+          "label": "glm variant glm-4-7",
+          "path": "baselines/family-glm.variant-glm-4-7.json",
+          "model": "z-ai/glm-4.7",
+          "role": "mid-tier",
+          "weight": 1,
+          "description": "Variant baseline from z-ai/glm-4.7 (mid-tier)."
+        },
+        {
+          "variantId": "glm-glm-4-7-flashx",
+          "label": "glm variant glm-4-7-flashx",
+          "path": "baselines/family-glm.variant-glm-4-7-flashx.json",
+          "model": "z-ai/glm-4.7-flashx",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from z-ai/glm-4.7-flashx (lite)."
+        }
+      ]
+    },
+    {
+      "family": "doubao",
+      "label": "Doubao family seed",
+      "path": "baselines/family-doubao.seed.json",
+      "seedModel": "volcengine/doubao-seed-2.0-pro",
+      "representativeModels": [
+        "volcengine/doubao-seed-2.0-pro",
+        "volcengine/doubao-seed-2.0-lite",
+        "volcengine/doubao-seed-2.0-mini",
+        "volcengine/doubao-seed-2.0-code"
+      ],
+      "description": "Seeded from volcengine/doubao-seed-2.0-pro reference outputs captured via reference capture on 2026-03-08; family lineup includes volcengine/doubao-seed-2.0-pro, volcengine/doubao-seed-2.0-lite, volcengine/doubao-seed-2.0-mini, volcengine/doubao-seed-2.0-code.",
+      "variants": [
+        {
+          "variantId": "doubao-doubao-seed-2-0-pro",
+          "label": "doubao variant doubao-seed-2-0-pro",
+          "path": "baselines/family-doubao.seed.json",
+          "model": "volcengine/doubao-seed-2.0-pro",
+          "role": "flagship",
+          "weight": 1,
+          "description": "Variant baseline from volcengine/doubao-seed-2.0-pro (flagship)."
+        },
+        {
+          "variantId": "doubao-doubao-seed-2-0-lite",
+          "label": "doubao variant doubao-seed-2-0-lite",
+          "path": "baselines/family-doubao.variant-doubao-seed-2-0-lite.json",
+          "model": "volcengine/doubao-seed-2.0-lite",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from volcengine/doubao-seed-2.0-lite (lite)."
+        },
+        {
+          "variantId": "doubao-doubao-seed-2-0-mini",
+          "label": "doubao variant doubao-seed-2-0-mini",
+          "path": "baselines/family-doubao.variant-doubao-seed-2-0-mini.json",
+          "model": "volcengine/doubao-seed-2.0-mini",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from volcengine/doubao-seed-2.0-mini (lite)."
+        },
+        {
+          "variantId": "doubao-doubao-seed-2-0-code",
+          "label": "doubao variant doubao-seed-2-0-code",
+          "path": "baselines/family-doubao.variant-doubao-seed-2-0-code.json",
+          "model": "volcengine/doubao-seed-2.0-code",
+          "role": "coder",
+          "weight": 1,
+          "description": "Variant baseline from volcengine/doubao-seed-2.0-code (coder)."
+        }
+      ]
+    },
+    {
+      "family": "minimax",
+      "label": "MiniMax family seed",
+      "path": "baselines/family-minimax.seed.json",
+      "seedModel": "minimax/minimax-m2.5",
+      "representativeModels": [
+        "minimax/minimax-m2.5",
+        "minimax/minimax-m2.5-lightning",
+        "minimax/minimax-m2-her"
+      ],
+      "description": "Seeded from minimax/minimax-m2.5 reference outputs captured via reference capture on 2026-03-08; family lineup includes minimax/minimax-m2.5, minimax/minimax-m2.5-lightning, minimax/minimax-m2-her.",
+      "variants": [
+        {
+          "variantId": "minimax-minimax-m2-5",
+          "label": "minimax variant minimax-m2-5",
+          "path": "baselines/family-minimax.seed.json",
+          "model": "minimax/minimax-m2.5",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from minimax/minimax-m2.5 (lite)."
+        },
+        {
+          "variantId": "minimax-minimax-m2-5-lightning",
+          "label": "minimax variant minimax-m2-5-lightning",
+          "path": "baselines/family-minimax.variant-minimax-m2-5-lightning.json",
+          "model": "minimax/minimax-m2.5-lightning",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from minimax/minimax-m2.5-lightning (lite)."
+        },
+        {
+          "variantId": "minimax-minimax-m2-her",
+          "label": "minimax variant minimax-m2-her",
+          "path": "baselines/family-minimax.variant-minimax-m2-her.json",
+          "model": "minimax/minimax-m2-her",
+          "role": "lite",
+          "weight": 1,
+          "description": "Variant baseline from minimax/minimax-m2-her (lite)."
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "This pack is generated from reference model captures with multi-variant baselines.",
+    "Each family has a seed baseline (path) plus variant baselines (variants[]).",
+    "Runner uses variant mode: compares against all variants and picks the nearest match.",
+    "Thresholds are tuned for the 8-prompt family probe pack.",
+    "Use for internal family-level evidence only."
+  ]
+}

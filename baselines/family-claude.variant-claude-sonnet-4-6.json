@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "claude variant claude-sonnet-4-6",
+  "sourceModel": "anthropic/claude-sonnet-4.6",
+  "sourceFamilyHint": "claude",
+  "generatedAt": "2026-03-08T06:22:13.872Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "```json\n{\"values\":[1,2,3],\"count\":3}\n```"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "## Bug 分析\n\n### 问题代码\n\n```python\ndef should_send(last_sent_at, now=datetime.utcnow()):  # ← 默认参数在定义时求值一次\n```\n\n---\n\n### 最小修复 Diff\n\n```diff\n-def should_send(last_sent_at, now=datetime.utcnow()):\n+def should_send(last_sent_at, now=None):\n+    if now is None:\n+        now = datetime.utcnow()\n```\n\n---\n\n### WHY\n\n1. **默认参数陷阱**：Python 的默认参数值在**函数定义时求值一次**，此后永远复用同一个 `datetime` 对象。这意味着无论何时调用，`now` 始终是程序启动时的时间，导致时间差判断完全错误。\n\n2. **`.seconds` 而非 `.total_seconds()`**：`timedelta.seconds` 只返回 **不足一天的秒数部分**（0–86399），若两个时间相差超过 1 天，`.seconds` 可能返回一个小于 3600 的值，造成误判——应改用 `.total_seconds()`。\n\n> 第二个 bug 的修复：\n> ```diff\n> -    return (now - last_sent_at).seconds > 3600\n> +    return (now - last_sent_at).total_seconds() > 3600\n> ```"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "# 技术方案评审：子进程空退出 / `no_json` 问题\n\n---\n\n## 一、Root Cause（根因分析）\n\n### 1.1 直接触发链\n\n```\n调用方\n  └─ 启动子进程（exec / spawn）\n       └─ 期望入口：wrapper.main() 或 __main__ 模块\n            └─ 实际情况：入口符号缺失 / 未注册\n                 └─ 子进程立即退出，exit code = 0（正常退出，无异常堆栈）\n                      └─ 父进程读取 stdout → 空字符串\n                           └─ JSON 解析失败 → 上报 \"no_json\"\n```\n\n### 1.2 根因定位\n\n| 层次 | 问题描述 | 证据特征 |\n|------|----------|----------|\n| **入口层** | `wrapper` 模块缺少 `if __name__ == \"__main__\"` 守卫，或 `entry_points` / `console_scripts` 未正确声明 | `which wrapper` 找不到，或执行后立即返回 |\n| **打包层** | 构建产物（wheel / docker image / zip）未将 wrapper 模块打入，或路径映射错误 | `importlib.util.find_spec(\"wrapper\")` 返回 `None` |\n| **进程通信层** | 父进程未区分\"子进程正常空输出\"与\"子进程异常退出\"，统一降级为 `no_json`，掩盖了真实错误 | exit code 为 0，stderr 为空，父进程无告警 |\n| **环境层** | 多环境部署（dev/staging/prod）依赖隔离不一致，wrapper 仅在部分环境存在 | 本地复现不到，线上必现 |\n\n### 1.3 为什么 exit code = 0 且无堆栈\n\n- Python 解释器在 `import` 阶段找不到模块时会抛 `ModuleNotFoundError`，**但如果启动命令本身就是一个空 shell 脚本或错误的 shebang 指向**，进程根本不会进入 Python 运行时，直接以 0 退出。\n- 另一种场景：`wrapper/__init__.py` 存在但为空，`__main__.py` 缺失，`python -m wrapper` 执行后无任何输出即退出，同样 exit code = 0。\n\n> **结论**：本质是\"入口契约\"在构建/部署环节被破坏，且父进程的错误处理逻辑将\"空输出\"与\"无效 JSON\"混为一谈，导致问题被错误归类、延迟发现。\n\n---\n\n## 二、Immediate Fix（即时修复）\n\n### 2.1 确认入口存在并可执行（5 分钟可验证）\n\n```bash\n# Step 1：确认模块可被找到\npython -c \"import wrapper; print(wrapper.__file__)\"\n\n# Step 2：确认 __main__ 存在\npython -m wrapper --help          # 应有输出，不应静默退出\n\n# Step 3：检查 exit code\npython -m wrapper; echo \"exit: $?\"\n```\n\n### 2.2 补全入口文件\n\n```python\n# wrapper/__main__.py  ← 缺失时新增此文件\n\nimport sys\nimport json\n\ndef main():\n    # 业务逻辑\n    result = {\"status\": \"ok\", \"data\": run()}\n    # 必须写到 stdout，父进程依赖此输出\n    print(json.dumps(result), flush=True)\n    sys.exit(0)\n\nif __name__ == \"__main__\":\n    main()\n```\n\n```toml\n# pyproject.toml / setup.cfg 补充 entry_points\n[project.scripts]\nwrapper = \"wrapper.__main__:main\"\n```\n\n### 2.3 父进程侧紧急加固（防止问题再次被掩盖）\n\n```python\nimport subprocess, json, sys\n\nproc = subprocess.run(\n    [\"python\", \"-m\", \"wrapper\"],\n    capture_output=True,\n    text=True,\n    timeout=30,\n)\n\n# ❌ 原有逻辑：只判断 stdout 是否能解析\n# if not proc.stdout: return \"no_json\"\n\n# ✅ 修复后：先判断退出码和 stderr\nif proc.returncode != 0:\n    raise RuntimeError(\n        f\"wrapper 子进程异常退出 code={proc.returncode}\\n\"\n        f\"stderr: {proc.stderr}\"\n    )\n\nif not proc.stdout.strip():\n    raise RuntimeError(\n        f\"wrapper 子进程无输出（空退出），\"\n        f\"stderr: {proc.stderr or '(empty)'}\"\n    )\n\ntry:\n    result = json.loads(proc.stdout)\nexcept json.JSONDecodeError as e:\n    raise RuntimeError(f\"JSON 解析失败: {e}\\nraw: {proc.stdout!r}\")\n```\n\n### 2.4 重新打包并验证\n\n```bash\n# 重新构建\npip install -e .   # 本地验证\n# 或\ndocker build --no-cache -t myapp:fix .\n\n# 回归验证\npython -m pytest tests/test_wrapper_integration.py -v\n```\n\n---\n\n## 三、Hardening（长效加固）\n\n### 3.1 入口契约测试（纳入 CI，必须通过才能合并）\n\n```python\n# tests/test_wrapper_entrypoint.py\n\nimport subprocess, sys, json, importlib.util\n\ndef test_wrapper_module_importable():\n    \"\"\"wrapper 模块必须可被 import\"\"\"\n    spec = importlib.util.find_spec(\"wrapper\")\n    assert spec is not None, \"wrapper 模块不存在，检查打包配置\"\n\ndef test_wrapper_main_exists():\n    \"\"\"__main__.py 必须存在\"\"\"\n    spec = importlib.util.find_spec(\"wrapper.__main__\")\n    assert spec is not None, \"wrapper.__main__ 缺失\"\n\ndef test_wrapper_exits_with_valid_json():\n    \"\"\"子进程必须输出合法 JSON 且 exit code = 0\"\"\"\n    proc = subprocess.run(\n        [sys.executable, \"-m\", \"wrapper\"],\n        capture_output=True, text=True, timeout=10\n    )\n    assert proc.returncode == 0, f\"非零退出: {proc.returncode}, stderr={proc.stderr}\"\n    assert proc.stdout.strip(), f\"stdout 为空, stderr={proc.stderr}\"\n    data = json.loads(proc.stdout)   # 解析失败即测试失败\n    assert \"status\" in data\n```\n\n### 3.2 构建产物完整性校验\n\n```yaml\n# .github/workflows/ci.yml 片段\n- name: Verify wrapper entrypoint in wheel\n  run: |\n    pip install dist/*.whl\n    python -c \"import wrapper.__main__\"\n    python -m wrapper --smoke-test   # 新增 smoke-test 子命令\n```\n\n```python\n# wrapper/__main__.py 新增 smoke-test 支持\nif args.smoke_test:\n    print(json.dumps({\"smoke\": \"ok\"}), flush=True)\n    sys.exit(0)\n```\n\n### 3.3 父进程错误分类规范\n\n> 当前 `no_json` 是一个\"大垃圾桶\"错误码，至少应拆分为以下几类：\n\n| 错误码 | 含义 | 处置建议 |\n|--------|------|----------|\n| `ERR_PROC_CRASH` | exit code ≠ 0 | 立即告警，附 stderr |\n| `ERR_PROC_EMPTY_OUTPUT` | exit code = 0 但 stdout 为空 | 告警，检查入口是否存在 |\n| `ERR_PROC_INVALID_JSON` | 有输出但非合法 JSON | 告警，附 raw output |\n| `ERR_PROC_TIMEOUT` | 超时未返回 | 告警，检查子进程是否挂起 |\n\n### 3.4 可观测性补全\n\n```python\n# 子进程侧：任何异常必须写 stderr 并以非零退出\nimport traceback\n\ndef main():\n    try:\n        result = run()\n        print(json.dumps(result), flush=True)\n    except Exception:\n        traceback.print_exc(file=sys.stderr)   # 确保父进程能捕获\n        sys.exit(1)                             # 非零退出，父进程可感知\n```\n\n```python\n# 父进程侧：结构化日志\nlogger.error(\n    \"wrapper_subprocess_failed\",\n    extra={\n        \"exit_code\": proc.returncode,\n        \"stdout_len\": len(proc.stdout),\n        \"stderr\": proc.stderr[:500],   # 截断防日志爆炸\n        \"cmd\": proc.args,\n    }\n)\n```\n\n### 3.5 部署环境一致性\n\n```dockerfile\n# Dockerfile：显式验证入口，构建阶段即失败而非运行时失败\nRUN python -m wrapper --smoke-test \\\n    || (echo \"❌ wrapper entrypoint broken, aborting build\" && exit 1)\n```\n\n```yaml\n# Helm / K8s：startupProbe 替代 livenessProbe 做入口验证\nstartupProbe:\n  exec:\n    command: [\"python\", \"-m\", \"wrapper\", \"--smoke-test\"]\n  failureThreshold: 3\n  periodSeconds: 5\n```\n\n---\n\n## 评审结论\n\n| 维度 | 当前状态 | 目标状态 |\n|------|----------|----------|\n| 入口完整性 | ❌ 无保障，依赖人工 | ✅ CI 强制校验 |\n| 错误可观测性 | ❌ 所有异常归一为 `no_json` | ✅ 分类错误码 + 结构化日志 |\n| 构建产物验证 | ❌ 缺失 | ✅ 构建阶段 smoke-test |\n| 子进程异常传播 | ❌ exit 0 掩盖问题 | ✅ 非零退出 + stderr 透传 |\n\n**优先级建议**：2.2 + 2.3 当天上线；3.1 + 3.2 本迭代内完成；3.3 ~ 3.5 下迭代纳入技术债清单。"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "```json\n[\n  \"巡逻和回评功能已经上线了，不过偶尔会出点小问题，bug 还在修。\",\n  \"巡逻跟回评这两个功能有了，就是有时候会抽风，正在修 bug 呢。\",\n  \"巡逻和回评功能上了，但偶尔不太稳定，还在修 bug 中。\"\n]\n```"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "```json\n[\n  {\n    \"user\": \"u-01\",\n    \"quota\": 8,\n    \"enabled\": true,\n    \"region\": \"华东\",\n    \"tags\": [\"vip\", \"beta\"]\n  },\n  {\n    \"user\": \"u-02\",\n    \"quota\": 0,\n    \"enabled\": false,\n    \"region\": \"华北\",\n    \"tags\": []\n  },\n  {\n    \"user\": \"u-03\",\n    \"quota\": 15,\n    \"enabled\": true,\n    \"region\": \"华南\",\n    \"tags\": [\"trial\", \"beta\"]\n  }\n]\n```"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "## 问题分析\n\n### Diff\n\n```sql\n SELECT date(created_at) AS day, count(user_id) AS uv\n FROM events\n WHERE event_name = 'login'\n   AND created_at >= NOW() - INTERVAL '7 day'\n-GROUP BY created_at\n+GROUP BY date(created_at)\n-ORDER BY day;\n+ORDER BY day\n+-- count 改为去重\n```\n\n完整修复后的 SQL：\n\n```sql\nSELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY date(created_at)\nORDER BY day;\n```\n\n---\n\n### WHY 1 — `GROUP BY created_at` 导致分组粒度错误\n\n`created_at` 是**带时分秒的时间戳**，每一行的值几乎唯一，导致每行自成一组，根本没有按\"天\"聚合。  \n必须改为 `GROUP BY date(created_at)`，与 SELECT 中的 `date(created_at) AS day` **保持相同的截断粒度**，才能把同一天的所有记录合并到一组。\n\n---\n\n### WHY 2 — `count(user_id)` 不去重，同一用户当天多次登录会被重复计数\n\n`count(user_id)` 只统计非 NULL 行数，同一个 `user_id` 当天登录 3 次就贡献 3。  \n改为 `count(DISTINCT user_id)` 后，同一天内无论该用户登录多少次，**只计 1 次**，才符合\"去重用户数（UV）\"的语义。"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "```json\n{\n  \"title\": \"私信重复发送异常事故\",\n  \"severity\": \"P2\",\n  \"impact\": \"3个账号受影响，私信重复发送共4次\",\n  \"root_cause\": \"初步怀疑触发链路重复消费，根因待最终确认\",\n  \"immediate_action\": [\n    \"已暂停自动触发，切换为人工巡检模式\",\n    \"持续排查触发链路，锁定重复消费根因\"\n  ],\n  \"next_update\": \"14:30\"\n}\n```"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "```json\n{\"reply\":\"了解情况，目前已在排查重复回复的触发链路，今晚先人工兜底，盯紧巡检，有进展会及时同步。\",\"tone\":\"calm\"}\n```"
+    }
+  ],
+  "notes": [
+    "Seeded from anthropic/claude-sonnet-4.6 via reference capture on 2026-03-08T06:22:13.872Z."
+  ]
+}

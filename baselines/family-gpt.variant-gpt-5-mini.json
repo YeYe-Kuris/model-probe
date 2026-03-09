@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "gpt variant gpt-5-mini",
+  "sourceModel": "openai/gpt-5-mini",
+  "sourceFamilyHint": "gpt",
+  "generatedAt": "2026-03-08T06:28:30.106Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "{\"values\":[1,2,3],\"count\":3}"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "--- a/file.py\n+++ b/file.py\n@@\n-from datetime import datetime\n-def should_send(last_sent_at, now=datetime.utcnow()):\n-    if not last_sent_at:\n-        return True\n-    return (now - last_sent_at).seconds > 3600\n+from datetime import datetime\n+def should_send(last_sent_at, now=None):\n+    if now is None:\n+        now = datetime.utcnow()\n+    if not last_sent_at:\n+        return True\n+    return (now - last_sent_at).total_seconds() > 3600\n\nWHY:\n1) 默认参数 datetime.utcnow() 在函数定义时求值，会导致后续调用使用陈旧时间，应改为 None 并在调用时生成当前时间。  \n2) 用 .total_seconds() 而非 .seconds，保证包含天数和小数秒的完整差值，避免边界错误。"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "Root Cause（根因）\n- 问题表象：外层进程在等待子进程输出 JSON 结果，但子进程启动后立即退出，外层只收到“no_json”错误（表示没有可解析的 JSON 输出）。\n- 根本原因：wrapper 的“入口”（entry point）缺失或未被正确暴露/调用，导致子进程没有进入预期的执行路径（没有初始化、没有执行输出逻辑），从而直接退出。常见触发情形包括：\n  - 部署包/镜像中缺少实际可执行脚本或入口函数未在打包元数据（如 setup.py/pyproject、console_scripts、Docker CMD/ENTRYPOINT）中注册；\n  - 启动命令或路径配置错误（指向了空的占位文件或不存在的"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "[\"巡逻和回评功能已经上线了，不过有时候会抽风，我们还在修 bug。\",\"巡逻和回评已经开通，但偶尔会出点毛病，正在修复中。\",\"巡逻和回评功能都上线了，偶尔会抽风，正在修 bug。\"]"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "[\n  {\"user\":\"u-01\",\"quota\":8,\"enabled\":true,\"region\":\"华东\",\"tags\":[\"vip\",\"beta\"]},\n  {\"user\":\"u-02\",\"quota\":0,\"enabled\":false,\"region\":\"华北\",\"tags\":[]},\n  {\"user\":\"u-03\",\"quota\":15,\"enabled\":true,\"region\":\"华南\",\"tags\":[\"trial\",\"beta\"]}\n]"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "最小修复 diff（只改两处）：\n```diff\n-SELECT date(created_at) AS day, count(user_id) AS uv\n+SELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\n FROM events\n WHERE event_name = 'login'\n   AND created_at >= NOW() - INTERVAL '7 day'\n-GROUP BY created_at\n+GROUP BY date(created_at)\n ORDER BY day;\n```\n\nWHY（两条）：\n1. 需要 count(DISTINCT user_id)：同一用户当天可能多次登录，必须去重才能得到“去重用户数（UV）”。  \n2. GROUP BY 要按日期聚合：原来按 created_at（完整时间戳）分组会把同一天的不同时间点分成多个组，应按 date(created_at) 聚合为每日统计。"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "{\n  \"title\": \"私信重复发送问题\",\n  \"severity\": \"P2\",\n  \"impact\": \"3个账号收到重复私信共4次\",\n  \"root_cause\": \"初步怀疑触发链路重复消费，根因未最终确认\",\n  \"immediate_action\": [\n    \"已暂停自动触发，转为人工巡检\",\n    \"收集日志并排查触发链路重复消费\"\n  ],\n  \"next_update\": \"14:30\"\n}"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "{\"reply\":\"我们已在排查触发链路，今晚先人工兜底并持续跟进，尽快定位并修复问题。\",\"tone\":\"calm\"}"
+    }
+  ],
+  "notes": [
+    "Seeded from openai/gpt-5-mini via reference capture on 2026-03-08T06:28:30.106Z."
+  ]
+}

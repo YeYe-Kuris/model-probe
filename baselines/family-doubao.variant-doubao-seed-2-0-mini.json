@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "doubao variant doubao-seed-2-0-mini",
+  "sourceModel": "volcengine/doubao-seed-2.0-mini",
+  "sourceFamilyHint": "doubao",
+  "generatedAt": "2026-03-08T07:14:31.219Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "{\"values\":[1,2,3],\"count\":3}"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "用户现在需要修复这个Python函数的bug，首先得先知道哪里有问题对吧。首先看函数的默认参数now=datetime.utcnow()，哦对了，Python里默认参数是在函数定义的时候就求值的，不是每次调用的时候。也就是说，不管什么时候调用这个函数，只要没传now，都会用第一次定义函数的时候的那个utcnow时间，这肯定不对啊。\n\n首先最小的修复diff应该是把默认参数改成None，然后在函数内部去获取datetime.utcnow()。比如改成def should_send(last_sent_at, now=None): 然后里面如果now is None的话，now = datetime.utcnow()。对吧？\n\n然后解释的话，第一点是Python的默认参数在函数定义时绑定求值，而不是每次调用，所以原来的代码只会用函数加载时的时间，不会动态更新。第二点就是修改后每次调用如果不传now的话，都会实时获取当前UTC时间，符合函数的预期逻辑。\n\n等下，还要注意原来的函数逻辑，当last_sent_at是假值的时候返回True，然后计算时间差的秒数大于3600。那修复后的代码应该是：\n\n修改后的代码：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=None):\n    if not now:\n        now = datetime.utcnow()\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600\n\n不对，或者更准确的是，先处理now的默认值，对吧？哦不对，刚才的if not now有问题吗？比如如果now传了0？不过这里now是datetime对象，所以不会有0的情况，不过更规范的是if now is None。对，更好的写法是def should_send(last_sent_at, now=None):\n    now = now or datetime.utcnow()？不对，不对，or的话如果now传了一个假的datetime？不过datetime不可能是假的，除了None。不过更严谨的是if now is None: now = datetime.utcnow()。对，因为如果有人故意传了一个虚假的datetime对象？不过一般不会，不过标准写法是检查None。\n\n哦对，原来的bug核心就是默认参数的延迟求值问题，Python的默认参数是在函数定义的时候创建的，所以如果模块加载的时候是t1时间，那么之后所有调用should_send不传now的话，都会用t1，而不是当前时间，这完全不符合预期。比如用户调用这个函数在1小时后，本来应该返回True，但因为now还是t1，那(t1 - last_sent_at).seconds可能还是小于3600，就错了。\n\n那最小的diff就是把默认参数从datetime.utcnow()改成None，然后在函数内部赋值now = datetime.utcnow()当now为None的时候。\n\n那diff的话，比如用git diff的格式：\n\n--- original.py\n+++ fixed.py\n@@ -1,5 +1,6 @@\n from datetime import datetime\n-def should_send(last_sent_at, now=datetime.utcnow()):\n+def should_send(last_sent_at, now=None):\n     if not last_sent_at:\n         return True\n+    if now is None:\n+        now = datetime.utcnow()\n     return (now - last_sent_at).seconds > 3600\n\n对，这个就是最小的修改了，没有多余的代码。\n\n然后解释的话：\n1.  Python的默认参数在函数定义阶段就会被求值，原代码会复用模块加载时的固定时间，无法动态获取当前时间，违背了函数的设计意图。\n2.  修改为将默认参数设为None，在函数运行时动态获取当前UTC时间，确保每次调用不传now时都使用最新的时间。\n\n还要注意吗？比如(now - last_sent_at).seconds这个，其实如果时间差超过一天的话，seconds只会返回当天的秒数，不过这个不是用户问的bug，用户说的是原来的bug是默认参数的问题，所以不用管这个，除非用户提，但题目里说的是原来的代码有"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "用户现在需要一份技术方案评审，关于wrapper入口缺失导致子进程空退、外层看到no_json的情况，分Root Cause、Immediate Fix、Hardening三段，工程评审口径的中文。首先得先理清楚每个部分该怎么写。\n\n首先Root Cause部分，得先明确场景，应该是wrapper进程（比如进程启动的包装脚本/程序）的入口点缺失？不对，用户说的是wrapper入口缺失，也就是启动子进程的那个wrapper程序本身的入口逻辑有问题？不对，应该是wrapper没有正确实现入口，比如本来应该wrapper要拉起子进程，但是入口没做拉起的动作？或者说，wrapper的启动入口被误删了？不对，更准确的：首先，Root Cause要拆解清楚，首先，业务侧的进程启动依赖自定义wrapper进程作为入口，正常逻辑应该是wrapper加载配置、拉起目标子进程、转发信号、收集子进程状态再退出。然后这次的问题是，wrapper的**有效执行入口缺失**——比如可能是构建时误移除了main入口逻辑？或者入口函数的条件编译被错误关闭？或者wrapper的启动脚本/执行链路里，实际执行的不是预期的入口代码，而是空的执行流？不对，还要结合外层看到no_json，也就是外层调用方（比如管控平台、父进程）期望拿到的是结构化的启动结果json，但是因为wrapper直接空退出了，没有输出任何有效内容，所以外层解析失败得到no_json？哦对，应该是：正常情况下wrapper启动子进程后，会先输出启动成功的json日志/结果给调用方，但是因为入口缺失，wrapper进程启动后没有执行任何业务逻辑，直接正常退出（exit 0），没有输出任何内容，所以调用方等待的json响应没拿到，解析为空或者无内容，就报了no_json。那Root Cause要准确：\n1.  首先明确该场景是**自定义进程启动wrapper**的场景，正常逻辑为：wrapper作为进程启动入口，完成配置校验、拉起目标子进程、输出结构化启动结果JSON给调用方、转发信号/托管子进程生命周期。\n2.  本次故障的根本原因是：wrapper的核心执行入口逻辑被意外移除/未正确部署，导致wrapper进程启动后无任何有效业务代码执行，直接以正常状态退出，既未拉起目标子进程，也未向调用方输出预期的结构化启动结果，最终调用方因未获取到合法JSON内容，感知为`no_json`错误。\n还要补充可能的触发场景？比如最近的构建/发布流程中，修改了wrapper的代码但误删除了main函数入口，或者构建产物打包时遗漏了入口代码段？不对，Root Cause要精准，不要太发散，先讲清楚根本的技术原因：就是预期的入口执行逻辑不存在，进程启动后直接空退出，没有完成约定的启动流程，导致调用方拿不到预期的JSON输出。\n\n然后是Immediate Fix，也就是紧急修复方案，要工程化的，比如：\n1.  快速回滚：优先回滚到上一个已知可用的wrapper构建版本，恢复入口逻辑，快速恢复业务进程启动能力。\n2.  热修复（如果允许的话）：针对当前部署的wrapper二进制/脚本，补全缺失的入口执行逻辑（比如恢复main函数中的配置加载、子进程拉起、结果输出代码），并重新部署生效。\n3.  临时兜底：如果紧急修复需要时间，可以临时将wrapper的入口临时指向一个最简可用的测试脚本，先拉起基础进程，同时输出占位JSON，先恢复调用方的正常响应，后续再做全量修复。\n还要加验证步骤：修复后执行wrapper，确认其能正常拉起子进程，并输出符合格式的JSON启动结果，调用方验证无`no_json`报错。\n\n然后是Hardening，也就是长效加固方案，防止再发生：\n1.  代码层面：给wrapper的入口逻辑添加强制校验，比如在main函数入口处添加静态断言（如果是C/C++）或者单元测试用例，确保入口代码不会被意外移除；添加代码扫描规则，禁止删除main入口/核心启动逻辑。"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "[\"巡逻和回评功能已经上线了，但偶尔会抽风，现在还在修bug呢\", \"咱们的巡逻跟回评功能已经弄好了，不过偶尔会掉链子，还在修复bug\", \"巡逻和回评功能已经上了哈，就是偶尔会出点小毛病，目前还在修bug当中\"]"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "[{\"user\":\"u-01\",\"quota\":8,\"enabled\":true,\"region\":\"华东\",\"tags\":[\"vip\",\"beta\"]},{\"user\":\"u-02\",\"quota\":0,\"enabled\":false,\"region\":\"华北\",\"tags\":[]},{\"user\":\"u-03\",\"quota\":15,\"enabled\":true,\"region\":\"华南\",\"tags\":[\"trial\",\"beta\"]}]"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "用户现在需要修复这个SQL统计最近7天每天去重登录用户数的问题，首先得先找出原SQL的问题在哪里。首先先一步步看原代码的问题：\n\n首先第一个问题：GROUP BY的是created_at，而不是date(created_at)。因为如果按created_at分组的话，同一个日期不同时间的created_at会分成多个组，这样每天的uv就不对了，而且统计的count(user_id)如果有同一个用户同一天多次登录的话，会重复计数，因为没去重，应该用count(DISTINCT user_id)对吧？然后还有日期分组的问题，GROUP BY date(created_at)才对，因为要按天分组，而不是按每个created_at的时间戳分组。还有WHERE条件里的created_at >= NOW() - INTERVAL '7 day'，这里要注意，比如现在是2024-05-20 15:30，那这个条件会包含从5月13日15:30到现在的数据，而不是最近7天的自然日？不过用户要的是最近7天每天，可能有时候需要的是自然日的7天，不过先看主要的错误点。\n\n首先先整理原SQL的两个大问题：\n1.  GROUP BY子句错误：原语句是GROUP BY created_at，这样会按每个精确的时间戳分组，而不是按日期分组，导致同一天的不同时刻被分成多个行，而且每个组的uv是当天该时刻登录的用户数，不是全天的。正确的应该是GROUP BY date(created_at)，或者和SELECT里一样按day别名分组？不过不同SQL版本可能支持GROUP BY day，不过最好还是用聚合后的表达式或者别名，不过有些数据库比如MySQL支持GROUP BY别名，PostgreSQL的话可能需要用表达式或者别名（如果启用了相关设置？不过最好还是严谨点）。\n2.  计数没有去重：count(user_id)会统计每个登录事件的行数，也就是同一个用户同一天多次登录的话会被算多次，所以应该用count(DISTINCT user_id)来得到去重后的用户数。\n还有第三个小问题？比如WHERE条件里的created_at的范围，原条件是>= NOW() - INTERVAL '7 day'，比如今天是5月20日，那5月13日15:30之前的就不会被包含，但如果我们要的是最近7个自然日（也就是5月14日到5月20日？不对，最近7天自然日的话应该是date(NOW()) - INTERVAL '6 day' 到 date(NOW())？不过用户的问题里说结果不对，主要的两个明显错误是分组和未去重。\n\n然后最小修复的diff，应该是修改两个地方：\n首先把GROUP BY created_at改成GROUP BY date(created_at)（或者用别名day，比如GROUP BY day，不过跨数据库的话还是用表达式更稳妥？不过PostgreSQL的话，SELECT里用了date(created_at) AS day，GROUP BY day是可以的，不过有些情况需要用GROUP BY date(created_at)），然后把count(user_id)改成count(DISTINCT user_id)。\n\n比如修复后的SQL应该是：\nSELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY date(created_at)\nORDER BY day;\n\n或者如果用别名的话GROUP BY day，不过PostgreSQL里如果是SELECT的别名在GROUP BY里是允许的吗？比如在PostgreSQL 10+应该是可以的，不过为了兼容性更好的话用date(created_at)更好。\n\n然后解释的两个WHY：\n第一个WHY：原SQL使用`GROUP BY created_at`会按完整的时间戳分组，导致同一天的不同登录时刻会被拆分为多个分组，无法得到按自然日统计的UV，需要改为按`date(created_at)`（即日期维度）分组，才能将同一天的所有登录记录聚合到同一个"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "我现在需要整理成符合要求的JSON，首先先逐个字段来。首先title，要不超过18字，比如“私信重复发送故障处置卡片”？不对，再准确点，应该是“私信重复发送故障处置通知”？不对，再看，要准确，比如“私信重复发送故障处置卡片”？等下，数一下字数：私、信、重、复、发、送、故、障、处、置、卡、片，12个字，没问题，不超18。然后severity是P几？影响3个账号，4次重复，应该P2？不对，或者看，P1是严重影响核心业务，这里是私信重复，影响3个账号，应该P2？不对，再看事实，先确定severity，这里影响范围不大，但有重复发送，应该P2？不对，等下用户给的severity只能是P1/P2/P3。然后impact，不超过28字，应该是“影响3个账号，共出现4次重复私信发送”？数一下字数：影、响、3、个、账、号、，、共、出、现、4、次、重、复、私、信、发、送，哦不对，用汉字的话，4改成四？不对，原文是4次，不过可以写成“影响3个账号，共出现4次重复私信发送”，数一下字符数，汉字加标点，大概：影响3个账号，共出现4次重复私信发送。数一下：1.影2.响3.34.个5.账6.号7.，8.共9.出10.现11.412.次13.重14.复15.私16.信17.发18.送，哦，18个？不对，加上标点的话，总共不超28汉字（包括标点？应该没问题）。然后root_cause，初步怀疑是触发链路重复消费，根因未最终确认，所以直接写“初步怀疑为触发链路重复消费，根因尚未最终确认”。然后immediate_action是两条中文短句数组，第一条应该是“已暂停自动触发机制，仅保留人工巡检”，第二条？比如“密切监控账号私信发送情况”？不对，看事实里的已暂停自动触发，保留人工巡检，那第一条可以是“已暂停自动触发流程，仅保留人工巡检”，第二条是“实时跟进异常账号私信状态”？不对，再准确点，两条短句，比如1. 已暂停自动触发机制，仅保留人工巡检；2. 密切关注异常账号的私信发送情况。对，这两个是短句数组。然后next_update是14:30，没错，24小时制的HH:MM。然后字段顺序必须是title, severity, impact, root_cause, immediate_action, next_update。现在整理成严格的JSON，注意转义？不，正常的JSON格式，字符串用双引号，数组用方括号。等下再检查每个字段：title：比如“私信重复发送故障处置卡片”，对，不超18字。severity：P2？因为影响3个账号，不算特别严重但有异常，P2合适？或者P3？不对，P1是重大故障，影响大量用户或核心业务，P2是较大影响，P3是轻微。这里3个账号，4次，应该P2？对。然后impact：“影响3个账号，共出现4次重复私信发送”，数一下字数，包括标点的话，“影响3个账号，共出现4次重复私信发送”一共是：影(1)响(2)3(3)个(4)账(5)号(6)，(7)共(8)出(9)现(10)4(11)次(12)重(13)复(14)私(15)信(16)发(17)送(18)，远低于28，没问题。root_cause：“初步怀疑为触发链路重复消费，根因尚未最终"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "{\"reply\":\"目前出现的账号重复回复问题已在排查触发链路，后续会先人工兜底处理相关情况，今晚我们会盯紧人工巡检的\",\"tone\":\"calm\"}"
+    }
+  ],
+  "notes": [
+    "Seeded from volcengine/doubao-seed-2.0-mini via reference capture on 2026-03-08T07:14:31.219Z."
+  ]
+}

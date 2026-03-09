@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "model-probe.run-manifest.v1",
+  "runId": "sample-dry-run",
+  "createdAt": "2026-03-07T21:40:00+08:00",
+  "objective": "family_identification",
+  "requestedBy": "operator",
+  "inputs": [
+    {
+      "kind": "transcript",
+      "path": "fixtures/sample-target-transcript.md",
+      "label": "sample target transcript"
+    }
+  ],
+  "baselinePackPath": "baselines/default-pack.json",
+  "probePackPath": "probes/default-probe-pack.json",
+  "constraints": {
+    "classificationLevel": "family",
+    "internalOnly": true,
+    "networkAccess": false,
+    "providerIntegrations": false,
+    "maxSamples": 8
+  },
+  "notes": [
+    "Sample manifest for offline family-identification run.",
+    "Prompt count: 8"
+  ]
+}

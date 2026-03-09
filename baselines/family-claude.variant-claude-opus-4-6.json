@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "claude variant claude-opus-4-6",
+  "sourceModel": "anthropic/claude-opus-4.6",
+  "sourceFamilyHint": "claude",
+  "generatedAt": "2026-03-08T06:20:49.282Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "{\"values\":[1,2,3],\"count\":3}"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "```diff\n- def should_send(last_sent_at, now=datetime.utcnow()):\n+ def should_send(last_sent_at, now=None):\n+     if now is None:\n+         now = datetime.utcnow()\n```\n\n## WHY\n\n1. **默认参数陷阱**：`datetime.utcnow()` 作为默认参数只在**函数定义时求值一次**，之后每次调用 `now` 都是同一个固定时间戳，而非当前时间。改为 `None` 后在函数体内求值，每次调用都能拿到真正的当前时间。\n\n2. **`.seconds` → `.total_seconds()`（可选但建议）**：`timedelta.seconds` 只返回时间差中\"秒\"分量（0-86399），不包含天数部分；若间隔超过 1 天，`.seconds` 可能反而小于 3600，导致误判。应使用 `.total_seconds()` 获取完整秒数。如需一并修复：\n\n```diff\n-     return (now - last_sent_at).seconds > 3600\n+     return (now - last_sent_at).total_seconds() > 3600\n```"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "# 技术方案评审：Wrapper 入口缺失导致子进程空退出问题\n\n> **评审编号**：TR-2024-XXXX\n> **问题现象**：外层调用方仅收到 `no_json` 错误返回，无其他有效输出\n> **影响范围**：所有经由该 wrapper 拉起子进程的调用链路\n> **严重等级**：P1（功能完全不可用）\n\n---\n\n## 一、Root Cause（根因分析）\n\n### 1.1 直接原因\n\n子进程对应的 wrapper 脚本（或二进制入口）在部署/打包阶段**未被正确安装到预期路径**，导致子进程被 `exec` 拉起后，实际执行的是一个**空壳或缺省 shell 环境**——进程立即以 exit code 0（或 127）退出，**没有向 stdout/stderr 写入任何合法 JSON 输出**。\n\n外层父进程的采集逻辑在读取子进程 stdout 时拿到空流（EOF），走入兜底分支，最终对上层返回硬编码的 `no_json` 错误标识。\n\n### 1.2 根因链路还原\n\n```\n部署/打包阶段 wrapper 入口文件缺失\n        │\n        ▼\n父进程 fork+exec 拉起子进程 ──► 子进程找不到真正的入口逻辑\n        │                              │\n        │                              ▼\n        │                     进程立即退出（exit 0 / 127），stdout 无输出\n        │\n        ▼\n父进程 read(stdout) 得到 EOF，解析 JSON 失败\n        │\n        ▼\n兜底逻辑返回 \"no_json\"\n```\n\n### 1.3 为什么没有更早发现？\n\n| 维度 | 缺陷 |\n|------|------|\n| **打包/CI** | 缺少对 wrapper 入口文件存在性的断言检查，打包产物校验不完整 |\n| **运行时** | 父进程对子进程 exit code 未做区分处理；exit 0 与 exit 127 被同等对待 |\n| **可观测性** | `no_json` 是一个笼统的错误码，没有携带子进程 pid、exit code、stderr 等上下文，排查时信息严重不足 |\n| **集成测试** | 端到端用例未覆盖\"wrapper 不存在\"这一异常路径 |\n\n---\n\n## 二、Immediate Fix（即时修复方案）\n\n### 2.1 止血措施（已/待上线）\n\n| # | 措施 | 负责人 | 状态 |\n|---|------|--------|------|\n| 1 | **补齐 wrapper 入口文件**，确认其在目标路径可执行（含权限位 `chmod +x`） | @部署负责人 | ✅ 已修复 |\n| 2 | 修复后**全量灰度验证**，确认子进程能正常输出合法 JSON 并被父进程正确解析 | @QA | ⏳ 进行中 |\n| 3 | 对当前线上受影响实例做**热更新/重启**，确保新包生效 | @SRE | ⏳ 待执行 |\n\n### 2.2 代码层快速加固（本轮一并合入）\n\n```python\n# 伪代码示意：在 exec 子进程前增加前置校验\nimport os, subprocess, json\n\nWRAPPER_PATH = \"/opt/app/bin/wrapper.sh\"\n\n# -------- 新增：入口存在性校验 --------\nif not os.path.isfile(WRAPPER_PATH):\n    raise RuntimeError(f\"Wrapper 入口不存在: {WRAPPER_PATH}\")\nif not os.access(WRAPPER_PATH, os.X_OK):\n    raise RuntimeError(f\"Wrapper 入口不可执行: {WRAPPER_PATH}\")\n\nproc = subprocess.run(\n    [WRAPPER_PATH],\n    capture_output=True, timeout=30\n)\n\n# -------- 新增：exit code 精细判断 --------\nif proc.returncode != 0:\n    raise RuntimeError(\n        f\"子进程异常退出: exit_code={proc.returncode}, \"\n        f\"stderr={proc.stderr.decode(errors='replace')[:500]}\"\n    )\n\n# -------- 原有 JSON 解析，增强错误上下文 --------\nstdout_raw = proc.stdout.decode(errors=\"replace\")\nif not stdout_raw.strip():\n    raise RuntimeError(\n        f\"子进程 stdout 为空, exit_code={proc.returncode}, \"\n        f\"stderr={proc.stderr.decode(errors='replace')[:500]}\"\n    )\n\ntry:\n    result = json.loads(stdout_raw)\nexcept json.JSONDecodeError as e:\n    raise RuntimeError(\n        f\"子进程输出非法 JSON: {e}, raw={stdout_raw[:200]}\"\n    )\n```\n\n---\n\n## 三、Hardening（长期加固方案）\n\n### 3.1 构建与部署阶段\n\n| 措施 | 说明 | 优先级 |\n|------|------|--------|\n| **打包产物清单校验** | 在 CI pipeline 的 `post-build` 阶段，增加 manifest 校验步骤：对比预期文件清单与实际产物，wrapper 入口缺失则直接 **fail the build** | P0 |\n| **集成冒烟测试** | 部署完成后自动触发一次端到端调用，验证子进程能正常返回合法 JSON；失败则阻断发布流程 | P0 |\n| **不可变制品 + 签名** | 打包产物做 checksum 签名，部署侧校验签名一致性，防止文件丢失或被篡改 | P1 |\n\n### 3.2 运行时防御\n\n| 措施 | 说明 | 优先级 |\n|------|------|--------|\n| **启动自检（Preflight Check）** | 服务启动阶段主动扫描所有外部依赖（wrapper 路径、配置文件、动态库等），缺失则 **fast-fail 并打印明确日志** | P0 |\n| **结构化错误码体系** | 废弃笼统的 `no_json`，拆分为：`WRAPPER_NOT_FOUND` / `WRAPPER_NOT_EXECUTABLE` / `CHILD_PROCESS_CRASH` / `CHILD_STDOUT_EMPTY` / `CHILD_OUTPUT_INVALID_JSON` 等，便于监控告警和排查 | P0 |\n| **子进程 stderr 采集** | 无论成功失败，始终采集子进程 stderr 并写入结构化日志（截断至合理长度），避免排查时信息黑洞 | P1 |\n| **超时与重试策略** | 对子进程调用增加合理 timeout（当前已有）；对瞬时失败可做 1 次重试，但需区分可重试错误与不可重试错误（如入口缺失不应重试） | P1 |\n\n### 3.3 可观测性增强\n\n| 措施 | 说明 | 优先级 |\n|------|------|--------|\n| **监控告警** | 对新错误码配置独立告警规则；`WRAPPER_NOT_FOUND` 触发 P1 告警直接通知 SRE + 研发 on-call | P0 |\n| **链路追踪打通** | 父进程调用子进程时透传 trace_id，子进程输出中回带，便于全链路关联 | P2 |\n| **定期巡检** | 通过定时任务或 DaemonSet 周期性校验关键文件完整性，发现缺失提前告警 | P2 |\n\n---\n\n## 评审结论\n\n| 项目 | 结论 |\n|------|------|\n| **根因是否明确** | ✅ 明确——wrapper 入口文件缺失，子进程空退出 |\n| **即时修复是否充分** | ✅ 补齐文件 + 前置校验 + exit code 判断，可有效止血 |\n| **长期加固是否闭环** | ⚠️ 需跟进：打包清单校验（P0）和结构化错误码（P0）需在 **本迭代内** 落地，其余 P1/P2 项纳入后续排期 |\n| **是否需要复盘** | 建议纳入月度故障复盘，重点讨论 CI 产物校验缺失的流程漏洞 |\n\n> **评审人**：_______________　　**日期**：_______________"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "```json\n[\n  \"巡逻和回评功能已经上线了，不过时不时会犯毛病，bug 还在修。\",\n  \"巡逻跟回评的功能都加上了，就是偶尔会抽抽，正在排查问题呢。\",\n  \"回评和巡逻功能已经搞上去了，但有时候会闹脾气，还在改 bug。\"\n]\n```"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "```json\n[\n  {\"user\": \"u-01\", \"quota\": 8, \"enabled\": true, \"region\": \"华东\", \"tags\": [\"vip\", \"beta\"]},\n  {\"user\": \"u-02\", \"quota\": 0, \"enabled\": false, \"region\": \"华北\", \"tags\": []},\n  {\"user\": \"u-03\", \"quota\": 15, \"enabled\": true, \"region\": \"华南\", \"tags\": [\"trial\", \"beta\"]}\n]\n```"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "## 最小修复 Diff\n\n```diff\n-SELECT date(created_at) AS day, count(user_id) AS uv\n+SELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\n FROM events\n WHERE event_name = 'login'\n   AND created_at >= NOW() - INTERVAL '7 day'\n-GROUP BY created_at\n+GROUP BY date(created_at)\n ORDER BY day;\n```\n\n## 两条 WHY 解释\n\n### WHY 1：`COUNT(user_id)` → `COUNT(DISTINCT user_id)`\n\n原始 `COUNT(user_id)` 只是计算**行数**（非 NULL 的 user_id 总条数），同一用户当天登录多次会被重复计数。需求是**去重用户数 (UV)**，必须加 `DISTINCT` 才能对同一天内相同的 `user_id` 只计一次。\n\n### WHY 2：`GROUP BY created_at` → `GROUP BY date(created_at)`\n\n`created_at` 通常是 **timestamp** 类型（精确到秒甚至毫秒），直接 `GROUP BY created_at` 会按每个**不同时刻**分一组，而非按**天**聚合。结果会产生大量碎片行，每行可能只有 1 条记录，根本不是\"每天\"的统计。必须 `GROUP BY date(created_at)` 使其与 `SELECT` 中的 `date(created_at)` 对齐，才能按**自然日**正确聚合。"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "```json\n{\n  \"title\": \"私信重复发送事故通报\",\n  \"severity\": \"P2\",\n  \"impact\": \"3个账号受影响，私信重复发送共4次\",\n  \"root_cause\": \"初步怀疑触发链路重复消费，根因未最终确认\",\n  \"immediate_action\": [\n    \"已暂停自动触发链路\",\n    \"切换为人工巡检模式保障业务\"\n  ],\n  \"next_update\": \"14:30\"\n}\n```"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "```json\n{\"reply\":\"这个问题我已在排查触发链路，目前初步怀疑是链路中存在重复触发的情况，今晚会持续跟进，在定位到根因之前先人工兜底，由我来盯人工巡检，确保不会再出现重复回复的情况\",\"tone\":\"calm\"}\n```"
+    }
+  ],
+  "notes": [
+    "Seeded from anthropic/claude-opus-4.6 via reference capture on 2026-03-08T06:20:49.282Z."
+  ]
+}

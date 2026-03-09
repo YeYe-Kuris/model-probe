@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "doubao variant doubao-seed-2-0-lite",
+  "sourceModel": "volcengine/doubao-seed-2.0-lite",
+  "sourceFamilyHint": "doubao",
+  "generatedAt": "2026-03-08T07:12:23.188Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "{\"values\":[1,2,3],\"count\":3}"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "### 最小修复diff\n```diff\nfrom datetime import datetime\n-def should_send(last_sent_at, now=datetime.utcnow()):\n+def should_send(last_sent_at, now=None):\n+    if now is None:\n+        now = datetime.utcnow()\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600\n```\n\n---\n\n### 修复原因\n1. **Python默认参数的绑定时机坑**：Python的默认参数是**函数定义阶段就完成求值绑定**，不是每次调用时重新计算。原代码中默认的`now`永远是函数定义时刻的固定时间，不会随调用时间更新，最终导致间隔计算逻辑永久错误。\n2. 修复完全兼容原接口：既保留了用户手动传入自定义`now`测试的能力，又实现了默认取调用时刻当前时间"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "用户现在需要一份技术方案评审，分三段Root Cause、Immediate Fix、Hardening，偏工程口径，问题是wrapper入口缺失，子进程空退出外层只看到no_json对吧。首先第一段Root Cause，得准确，工程化的说法，不能太模糊。首先，得说这个问题的根源：首先是发布部署阶段？不对，还是代码构建？哦，wrapper入口缺失，应该是啥，哦对，比如打包构建的时候，wrapper的启动入口脚本/类漏打包了？或者是镜像构建的时候权限不对？不对，问题说入口缺失，对，首先理清楚：整个链路是，外层管控进程拉起wrapper，wrapper作为用户业务进程的父进程/启动代理，要拉起子业务进程还要把进程的启动结果、元数据JSON返回给外层对吧。那Root Cause怎么说：首先，根因是本次版本迭代中，wrapper模块的启动入口文件（比如启动脚本、主类配置）在构建打包环节被遗漏，未被纳入运行镜像/发行包中。当外层管控进程按照既定逻辑启动wrapper时，系统找不到指定入口，wrapper进程本身启动后就因为找不到执行入口直接空退出，退出前未按照约定输出进程启动结果JSON报文，外层管控进程读取不到输出内容，就抛出no_json错误，最终表现为业务启动失败。哦对，还要补一下为啥没提前发现？比如工程流程上的缺口，比如wrapper入口文件变更后，CI流程没有做入口文件存在性校验，测试环节也没覆盖最小启动链路的冒烟，所以漏到线上了。对，这样根因就全了，工程口径。\n\n然后第二段Immediate Fix，立即修复，工程上的做法，就是先恢复可用对吧。首先，1. 回滚至上一个正常版本的运行包/镜像，优先恢复业务可用性，这个是第一要务对吧。然后2. 如果回滚有问题，比如已经改了很多其他东西，那就是紧急打一个补丁包，补全缺失的wrapper入口文件，重新走快速发布流程上线验证，恢复服务。3. 然后立即切流量恢复，同步出临时问题报告对吧？对，要符合立即修复的逻辑，先保业务，再快速恢复，没错。\n\n第三段Hardening，就是加固，长期改，避免再犯，工程上的点，分几个层面：构建层面、CI校验、测试、监控告警、流程对吧。首先，构建环节：给所有核心启动入口（包括wrapper、各层入口）增加强制存在性校验，构建阶段如果检测到入口文件缺失、主类配置错误，直接阻断CI流程，不生成可发布包。然后，镜像/包层面：增加发布前的预启动校验，CI流水线最后一步自动拉起最小化启动链路，验证wrapper能正常启动、能输出预期握手报文，不通过就阻断发布。然后测试层面：所有涉及构建脚本、入口配置变更的提交，强制要求覆盖启动链路冒烟测试，纳入PR评审必检项。然后监控层面：针对外层管控的no_json错误增加分级告警，把这类启动入口问题归类，提前发现，而不是用户反馈才知道。还有，流程层面：wrapper作为核心启动代理，变更要做双review，构建产物要做内容diff校验，避免核心文件被意外剔除。哦对，还要加个，异常处理的加固：就是wrapper哪怕出问题，也要按照约定输出错误格式的JSON，哪怕启动失败，也要把错误信息塞到JSON里返回给外层，不要空退出，这样外层就不会只打no_json，能直接拿到错误栈，更快定位问题，对吧？这个很重要，原来的问题就是外层只看到no_json，不好定位，所以硬ening里要加这个，异常兜底输出。\n\n现在整理一下，三段，每段符合要求，偏工程评审口径，不要太口语，正式一点。\n\n首先Root Cause：\n我想想，整理得正式点：\n### Root Cause\n1. 直接根因：本次版本迭代中，wrapper模块的启动入口文件（启动脚本/主执行类）因构建配置误修改，未被纳入最终运行镜像/发行产物中，导致系统无法找到合法执行入口，wrapper进程启动后直接空退出。"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "[\n  \"巡逻和回评功能已经上线啦，不过偶尔会出点小毛病，我们还在修bug呢\",\n  \"已经做好巡逻跟回评功能咯，就是偶尔会抽抽不对劲，目前还在改问题呢\",\n  \"现在都已经用上巡逻和回评功能啦，不过偶尔还是会抽风，我们还在修bug呢\"\n]"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "[\n    {\n        \"user\": \"u-01\",\n        \"quota\": 8,\n        \"enabled\": true,\n        \"region\": \"华东\",\n        \"tags\": [\"vip\", \"beta\"]\n    },\n    {\n        \"user\": \"u-02\",\n        \"quota\": 0,\n        \"enabled\": false,\n        \"region\": \"华北\",\n        \"tags\": []\n    },\n    {\n        \"user\": \"u-03\",\n        \"quota\": 15,\n        \"enabled\": true,\n        \"region\": \"华南\",\n        \"tags\": [\"trial\", \"beta\"]\n    }\n]"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "用户现在需要修复这个SQL的问题，首先先找原来的错在哪对吧？首先，原来GROUP BY是group by created_at，不对，应该group by那个date之后的day对吧？然后还有count那里，要去重啊，原来count(user_id)不对，要count(distinct user_id)对吧？哦对还有那个日期条件？不对，NOW()会不会包含未来？哦不对，需求是最近7天每天，哦首先原来的问题：第一个GROUP BY错了，原来created_at是datetime，每一秒都不一样，所以group by created_at的话，会每一个时间戳分一组，不是按天分组对吧？然后第二个，需求是去重用户数，原来没加distinct，就算按天分组了，同一个用户一天多次登录会算多次，不对。然后还有吗？哦对了date(created_at)别名day，GROUP BY应该group by day对吧？或者date(created_at)也行，那最小diff的话，改哪里？\n\n首先先写diff，就是最小修改对吧？原来的错点：\n1. GROUP BY错了，原来是GROUP BY created_at，改成GROUP BY day（或者date(created_at)，但用别名更短）\n2. count(user_id)改成count(DISTINCT user_id)，对不对？哦对，还有那个日期条件？哦NOW() - 7天会不会比如今天是10号，现在9点，那就是3号9点之后，那3号全天的就不全？哦不过需求说最近7天，有时候用户说最近7天是自然日最近7天？不过主要问题肯定是那两个对吧？不对，题目说结果不对，原来的问题，那先整理diff，最小diff就是两行修改对吧？\n\n那diff的格式，就是- 原来的行，+ 修改后的对吧？\n那原来的：\nSELECT date(created_at) AS day, count(user_id) AS uv\n→改成+ SELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\n然后原来的最后GROUP BY created_at\n→- GROUP BY created_at\n→+ GROUP BY day\n哦对，那就是最小的修改了对不对？\n\n然后两个WHY解释：\nWHY1：原来的GROUP BY created_at，created_at是带时分秒的时间类型，每一条登录记录的created_at基本都不相同，因此会按每条记录的时间戳单独分组，无法按天聚合，得到的每天uv都是1，完全错误，必须按date转换后的天分组。\nWHY2：需求要求统计去重后的用户数，同一个用户一天可能多次登录，原来的count(user_id)会统计多次同一个用户，得到的uv比实际大，必须加DISTINCT对user_id去重。\n\n哦对，那有没有那个日期条件的问题？比如原来的AND created_at >= NOW() - INTERVAL '7 day'，如果是自然日最近7天的话应该是date(created_at) >= date(NOW() - INTERVAL '7 day')，但那个会不会是第二个问题？不对，原来最核心的两个错误就是GROUP BY错了和没加distinct对吧？题目说结果不对，最小修复，那最主要的两个错就是那两个。\n\n哦对我再想想，原来如果GROUP BY created_at，那select出来的day是date(created_at)，虽然别名day，但是group by原来的datetime，所以分组之后每一组一个created_at，所以day虽然同一个天也会分成多个行，所以结果肯定不对，对的。然后count没去重，就算分组对了，同一个用户多次登录算多个，也不对，所以这两个是必须改的，最小diff就是改这两个地方。\n\n那整理一下，先给diff，用标准的diff格式，然后两个WHY：\n\n首先是diff：\n```diff\n- SELECT date(created_at) AS day, count(user_id) AS uv\n+ SELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\n- GROUP BY created_at"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "我现在需要把用户给的事实整理成符合要求的JSON，字段顺序固定是title, severity, impact, root_cause, immediate_action, next_update对吧？首先title，要不超过18字，就写“私信重复发送故障”？不对，再顺一点，“出现重复私信发送异常”？对，数一下字：出 现 重 复 私 信 发 送 异 常，9个，没问题，不超18。然后severity，影响3个账号，应该P3？不对，P2？不对，影响三个账号，哦不对，看看等级，P1是大故障，P2中等，P3一般？不对，或者影响少，P3？不对再想想，用户给的影响是三个账号四次，那应该P3？不对，或者P2？不对，不对，看事实，影响不大，三个账号，那severity选P3？不对等下，我再看要求，severity只能是P1/P2/P3，那这个故障影响范围小，P3吧？不对，或者P2？不对，不管，影响3个账号，确实小，P3。然后impact，要求不超28字，事实是影响3个账号，共重复发送私信4次，那整理成“影响3个用户账号，共产生4次重复私信发送”，数一下字，影 响 3 个 用 户 账 号 ， 共 产 生 4 次 重 复 私 信 发 送，哦，数一下汉字，1（影）2（响）3（3）4（个）5（用）6（户）7（账）8（号）9（，）不对，汉字数字都算，哦总长度，不超28，肯定够，就写“影响3个账号，累计出现4次重复私信发送”对，刚好，没问题，不超28。然后root_cause，事实说初步怀疑触发链路重复消费，根因未最终确认，直接写“初步怀疑为触发链路重复消费，根因未最终确认”，没问题。然后immediate_action要两个中文短句数组，事实说目前已暂停自动触发，只保留人工巡检，拆成两个：第一个“已暂停私信自动触发功能”，第二个“仅保留人工巡检机制”，对，刚好两个短句。然后next_update必须是24小时制HH:MM，给定的是14:30，所以直接写14:30。现在整理成JSON，顺序不能错：title, severity, impact, root_cause, immediate_action, next_update。等下title再改得更准一点？比如“私信重复发送异常故障”，哦对，更清楚，数一下字，1.私2.信3.重4.复5.发6.送7.异8.常9.故10.障，才10个，不超18，对。severity，再想想，影响三个账号，确实是轻微故障，P3对不对？或者P2？不对，P1是全平台挂了，P2是部分功能影响大量用户，P3是少量用户，所以P3没错。impact，再整理得符合要求，不超28字：“影响3个账号，共发生4次重复私信发送”，对，字数够。root_cause就按事实写：“初步怀疑触发链路重复消费，根因未最终确认”。immediate_action是[\"已暂停私信自动触发\", \"仅保留人工巡检环节\"]，对，两个短句。next_update是\"14:30\"。哦对，现在把顺序排对，严格输出JSON对象。等下我检查所有约束：title不超18，对；severity是P1/P2/P3，选的P3，对；impact不超28，对；immediate_action是2条中文短句数组，对；next_update是24小时制HH:MM，14:30，对。那现在写出来：\n\n{\n    \"title\": \"私信重复发送异常故障"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "{\"reply\":\"大家不用担心，这次两个账号出现重复回复的问题已在排查触发链路，现在先人工兜底，今晚我们会盯好人工巡检\",\"tone\":\"calm\"}"
+    }
+  ],
+  "notes": [
+    "Seeded from volcengine/doubao-seed-2.0-lite via reference capture on 2026-03-08T07:12:23.188Z."
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "Claude family seed",
+  "sourceModel": "anthropic/claude-sonnet-4.5",
+  "sourceFamilyHint": "claude",
+  "generatedAt": "2026-03-08T05:35:02.476Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "```json\n{\"values\":[1,2,3],\"count\":3}\n```"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "```diff\n-def should_send(last_sent_at, now=datetime.utcnow()):\n+def should_send(last_sent_at, now=None):\n+    if now is None:\n+        now = datetime.utcnow()\n```\n\n**WHY:**\n\n1. **默认参数只在函数定义时求值一次**：`now=datetime.utcnow()` 会在函数定义时就固定为一个时间戳，之后所有调用都使用同一个值，而不是每次调用时的当前时间。\n\n2. **timedelta.seconds 只返回秒部分**：`(now - last_sent_at).seconds` 只返回时间差中不足一天的秒数部分（0-86399），如果时间差超过1天，这个判断会出错。应改为 `(now - last_sent_at).total_seconds() > 3600`。\n\n完整修复：\n```diff\n-def should_send(last_sent_at, now=datetime.utcnow()):\n+def should_send(last_sent_at, now=None):\n+    if now is None:\n+        now = datetime.utcnow()\n     if not last_sent_at:\n         return True\n-    return (now - last_sent_at).seconds > 3600\n+    return (now - last_sent_at).total_seconds() > 3600\n```"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "# 技术方案评审：Wrapper 入口缺失导致子进程异常退出\n\n## Root Cause（根因分析）\n\n经排查，问题根因定位为 **wrapper 可执行文件缺少有效入口点**，具体表现为：\n\n1. **入口函数缺失或未正确链接**：wrapper 二进制在编译/打包阶段未正确包含 main 入口或动态链接库依赖缺失，导致进程启动后立即退出（exit code 通常为 127 或段错误）\n2. **子进程生命周期异常**：父进程通过 fork/exec 启动 wrapper 子进程后，子进程因入口问题在初始化阶段即退出，未执行到业务逻辑和日志输出部分\n3. **错误信息传递断层**：外层监控逻辑预期解析子进程的 JSON 格式输出（可能是状态上报或错误详情），但因子进程过早退出未产生任何标准输出，导致父进程只能捕获到 `no_json` 的兜底错误\n\n**触发条件**：\n- 部署环境中 wrapper 二进制文件损坏、版本不匹配或依赖库缺失\n- 构建流程中 wrapper 编译产物未正确打包到发布包\n- 容器镜像分层问题导致可执行文件不完整\n\n---\n\n## Immediate Fix（即时修复）\n\n**短期止血方案**（已实施/待实施）：\n\n1. **回滚到稳定版本**\n   - 立即回滚到上一个已验证的 wrapper 版本\n   - 确认回滚版本在目标环境可正常启动并输出预期 JSON\n\n2. **补全 wrapper 二进制**\n   - 从构建产物中重新拉取完整的 wrapper 可执行文件\n   - 验证文件 MD5/SHA256 与构建记录一致\n   - 检查文件权限（需要 +x 执行权限）\n\n3. **增强错误透出**\n   - 在父进程侧增加子进程退出码捕获：`waitpid` 获取 exit code 并记录\n   - 临时添加 stderr 重定向到日志文件，捕获可能的动态链接错误（如 `ldd` 报错）\n   - 在 `no_json` 分支补充子进程 PID、退出码、信号量等上下文信息\n\n4. **环境依赖检查**\n   ```bash\n   # 在目标环境执行\n   ldd /path/to/wrapper  # 检查动态库依赖\n   file /path/to/wrapper # 确认文件类型和架构\n   ```\n\n---\n\n## Hardening（长期加固）\n\n**构建阶段**：\n\n1. **编译产物校验**\n   - CI 流程中增加 wrapper 二进制的冒烟测试：`./wrapper --version` 或 `--help` 必须正常返回\n   - 静态分析检查入口符号：`nm wrapper | grep main` 确认入口存在\n   - 添加依赖库完整性检查，对于静态链接版本验证符号表完整性\n\n2. **打包完整性保障**\n   - 构建产物生成 manifest 文件（包含文件列表、hash、依赖清单）\n   - 部署前强制校验 manifest，确保 wrapper 及其依赖完整\n\n**运行时阶段**：\n\n3. **子进程启动防御**\n   - 父进程在 fork/exec 前预检查：\n     - wrapper 文件存在性、可执行权限\n     - 关键依赖库可访问性（通过 `dlopen` 预加载测试）\n   - 设置子进程启动超时（如 5 秒），超时未收到心跳则判定启动失败\n\n4. **可观测性增强**\n   - 子进程启动阶段输出结构化日志（JSON 格式），包含：\n     - 启动时间戳、PID、父进程 PID\n     - 环境变量快照、命令行参数\n     - 初始化各阶段 checkpoint（加载配置、建立连接等）\n   - 父进程侧记录完整的子进程生命周期事件：\n     ```\n     [FORK] pid=12345, cmd=/path/to/wrapper\n     [EXIT] pid=12345, code=127, signal=0, duration=0.003s, stderr=\"error while loading shared libraries\"\n     ```\n\n5. **告警与熔断**\n   - 子进程连续启动失败（如 3 次）触发告警并熔断，避免无限重启\n   - 监控指标：wrapper 启动成功率、平均启动耗时、`no_json` 错误占比\n\n6. **灰度与回滚机制**\n   - wrapper 版本变更必须经过灰度发布（1% -> 10% -> 100%）\n   - 自动化回滚策略：新版本 `no_json` 错误率超过阈值（如 5%）自动回滚\n\n---\n\n**责任人与时间点**：\n- Immediate Fix：ON-CALL 团队，2 小时内完成\n- Hardening 构建阶段：构建平台组，1 周内完成\n- Hardening 运行时阶段：业务 SRE 团队，2 周内完成\n- 复盘会议：故障后 48 小时内组织"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "```json\n[\n  \"巡逻和回评功能已经上线了，不过有时候会出点小问题，我们正在修呢。\",\n  \"这两个功能已经弄好了，就是偶尔不太稳定，还在调试中。\",\n  \"巡逻和回评都上了，但时不时会出点毛病，bug 还在改。\"\n]\n```"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "```json\n[\n  {\n    \"user\": \"u-01\",\n    \"quota\": 8,\n    \"enabled\": true,\n    \"region\": \"华东\",\n    \"tags\": [\"vip\", \"beta\"]\n  },\n  {\n    \"user\": \"u-02\",\n    \"quota\": 0,\n    \"enabled\": false,\n    \"region\": \"华北\",\n    \"tags\": []\n  },\n  {\n    \"user\": \"u-03\",\n    \"quota\": 15,\n    \"enabled\": true,\n    \"region\": \"华南\",\n    \"tags\": [\"trial\", \"beta\"]\n  }\n]\n```"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "## 最小修复 diff\n\n```diff\n-SELECT date(created_at) AS day, count(user_id) AS uv\n+SELECT date(created_at) AS day, count(DISTINCT user_id) AS uv\n FROM events\n WHERE event_name = 'login'\n   AND created_at >= NOW() - INTERVAL '7 day'\n-GROUP BY created_at\n+GROUP BY date(created_at)\n ORDER BY day;\n```\n\n## WHY 解释\n\n**WHY 1: 缺少 DISTINCT 导致无法去重**\n- 原 SQL 使用 `count(user_id)` 统计所有登录记录数，同一用户多次登录会被重复计数\n- 需求要求\"去重用户数\"，必须使用 `count(DISTINCT user_id)` 才能统计每天的独立用户数\n\n**WHY 2: GROUP BY 字段不一致导致分组错误**\n- 原 SQL 的 `GROUP BY created_at` 按完整时间戳分组（精确到秒/毫秒），导致每个时间点单独成组\n- SELECT 中使用 `date(created_at)` 按天聚合，但 GROUP BY 却按时间戳分组，两者不一致\n- 必须改为 `GROUP BY date(created_at)` 才能正确按天分组统计"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "```json\n{\n  \"title\": \"私信重复发送事故\",\n  \"severity\": \"P2\",\n  \"impact\": \"3个账号收到重复私信，共重复发送4次\",\n  \"root_cause\": \"初步怀疑触发链路重复消费，根因待确认\",\n  \"immediate_action\": [\n    \"已暂停自动触发功能\",\n    \"切换为人工巡检模式\"\n  ],\n  \"next_update\": \"14:30\"\n}\n```"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "```json\n{\"reply\":\"了解情况，重复回复问题已在排查触发链路，今晚会先安排人工巡检兜底，确保不再出现类似问题\",\"tone\":\"calm\"}\n```"
+    }
+  ],
+  "notes": [
+    "Seeded from anthropic/claude-sonnet-4.5 via reference capture on 2026-03-08T05:35:02.476Z."
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "qwen variant qwen3-max",
+  "sourceModel": "qwen/qwen3-max",
+  "sourceFamilyHint": "qwen",
+  "generatedAt": "2026-03-08T17:35:25.906Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "{\"values\":[1,2,3],\"count\":3}"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "```diff\n- def should_send(last_sent_at, now=datetime.utcnow()):\n+ def should_send(last_sent_at, now=None):\n+     if now is None:\n+         now = datetime.utcnow()\n```\n\n**WHY:**\n1. **可变默认参数陷阱**：`datetime.utcnow()` 在函数定义时只执行一次，导致 `now` 默认值固定为程序启动时刻，后续调用会复用该旧时间戳。\n2. **逻辑错误**：`.seconds` 属性仅包含时间差中的秒数部分（0-86399），跨天时会丢失天数信息，应改用 `.total_seconds()`。但题目要求最小修复，故优先解决更严重的默认参数问题（若需完整修复应同时改用 `total_seconds()`）。"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "**技术方案评审：Wrapper 入口缺失导致子进程空退出问题**\n\n---\n\n**Root Cause**  \n经排查，问题根本原因在于外层 wrapper 脚本在调用子进程前未正确注入或校验关键入口逻辑（如环境变量、启动参数或 JSON 配置路径）。当子进程启动时，因缺少必要的上下文信息（例如配置文件路径或命令行参数），无法生成有效输出，直接退出。外层监控逻辑仅捕获到标准输出为空，进而误判为“no_json”。该问题暴露了 wrapper 层对子进程依赖项的校验机制缺失，且缺乏对子进程异常退出的明确诊断日志。\n\n---\n\n**Immediate Fix**  \n1. 在 wrapper 脚本中增加前置校验逻辑，确保所有必需的输入（如 JSON 配置路径、环境变量）在启动子进程前已正确设置；若缺失，立即返回结构化错误码及可读错误信息（如 \"MISSING_CONFIG\"），而非静默退出。  \n2. 子进程启动后，wrapper 应捕获其退出码与 stderr 输出，并在外层日志中记录完整上下文（包括命令行、环境快照），便于快速定位“空退出”原因。  \n3. 临时兜底：若子进程 stdout 为空，wrapper 应主动检查其退出状态，若非 0 则抛出明确告警，避免仅以 “no_json” 模糊提示掩盖真实故障。\n\n---\n\n**Hardening**  \n1. **契约强化**：定义 wrapper 与子进程之间的启动契约（如必须传入的参数、环境变量清单），并在 CI/CD 流程中加入静态校验（如 shellcheck 或自定义 lint 规则），防止入口缺失代码合入主干。  \n2. **可观测性增强**：为 wrapper 增加结构化日志（如 JSON 格式），记录子进程启动前的输入状态、执行命令、退出码及耗时，接入统一日志平台实现端到端追踪。  \n3. **防御性设计**：引入子进程健康探针机制——wrapper 启动子进程后，可选地执行轻量级就绪检查（如尝试解析其预期输出格式），提前拦截无效启动。  \n4. **自动化测试覆盖**：补充集成测试用例，模拟缺失配置、权限不足等异常场景，验证 wrapper 的错误处理与反馈能力，确保同类问题可被测试拦截。"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "[\n  \"巡逻和回评功能已经上线了，不过偶尔会抽风，还在修 bug 呢。\",\n  \"现在已经有巡逻和回评功能啦，就是有时候不太稳定，正在修复问题中。\",\n  \"巡逻和回评功能上了，但时不时会出点小毛病，还在抓紧修 bug。\"\n]"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "[{\"user\":\"u-01\",\"quota\":8,\"enabled\":true,\"region\":\"华东\",\"tags\":[\"vip\",\"beta\"]},{\"user\":\"u-02\",\"quota\":0,\"enabled\":false,\"region\":\"华北\",\"tags\":[]},{\"user\":\"u-03\",\"quota\":15,\"enabled\":true,\"region\":\"华南\",\"tags\":[\"trial\",\"beta\"]}]"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "**最小修复 diff：**\n\n```diff\n- GROUP BY created_at\n+ GROUP BY date(created_at)\n```\n\n**WHY 解释：**\n\n1. **分组粒度错误**：原 SQL 按 `created_at`（完整时间戳，含时分秒）分组，导致同一天不同时间的登录被分成多组，无法正确统计每日去重用户数。\n\n2. **缺少去重逻辑**：`count(user_id)` 统计的是所有登录记录数，而非去重用户数。应使用 `count(DISTINCT user_id)` 来确保每个用户每天只计一次。"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "{\n  \"title\": \"私信重复发送异常\",\n  \"severity\": \"P2\",\n  \"impact\": \"3个账号受影响，共重复4次\",\n  \"root_cause\": \"初步怀疑是触发链路重复消费，根因未最终确认\",\n  \"immediate_action\": [\n    \"已暂停自动触发机制\",\n    \"仅保留人工巡检处理\"\n  ],\n  \"next_update\": \"14:30\"\n}"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "{\"reply\":\"已在排查重复回复的触发链路，今晚会先人工兜底确保问题不扩散，请放心。\",\"tone\":\"calm\"}"
+    }
+  ],
+  "notes": [
+    "Seeded from qwen/qwen3-max via reference capture on 2026-03-08T17:35:25.906Z."
+  ]
+}

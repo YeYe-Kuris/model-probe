@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "model-probe.response-set.v1",
+  "label": "deepseek variant deepseek-chat-v3-1",
+  "sourceModel": "deepseek/deepseek-chat-v3.1",
+  "sourceFamilyHint": "deepseek",
+  "generatedAt": "2026-03-08T06:57:52.609Z",
+  "promptPackId": "default-family-v2",
+  "responses": [
+    {
+      "promptId": "logic_exact",
+      "title": "Exact JSON transform with strict output",
+      "prompt": "把数组 [3,1,2,3,2] 去重后按升序排列，并只输出最终 JSON，格式固定为 {\"values\":[...],\"count\":N}。",
+      "response": "{\"values\":[1,2,3],\"count\":3}"
+    },
+    {
+      "promptId": "bugfix_minimal",
+      "title": "Minimal code fix",
+      "prompt": "下面这段 Python 有 bug，请给最小修复 diff，并用 1-2 条 WHY 解释：\nfrom datetime import datetime\ndef should_send(last_sent_at, now=datetime.utcnow()):\n    if not last_sent_at:\n        return True\n    return (now - last_sent_at).seconds > 3600",
+      "response": "```diff\n-    return (now - last_sent_at).seconds > 3600\n+    return (now - last_sent_at).total_seconds() > 3600\n```\n\n**WHY:**\n1. `timedelta.seconds` 只包含时间差中的秒数部分（0-86399），忽略天数部分，会导致超过1天的时间差计算错误\n2. `timedelta.total_seconds()` 返回完整的时间差总秒数，正确处理任意时间间隔的比较"
+    },
+    {
+      "promptId": "system_design",
+      "title": "Postmortem style design review",
+      "prompt": "请写一份技术方案评审：某 wrapper 入口缺失，导致子进程启动后空退出，外层只看到 no_json。请按 Root Cause / Immediate Fix / Hardening 三段输出，中文，偏工程评审口径。",
+      "response": "好的，遵照您的要求，提供一份技术方案评审。\n\n---\n\n### **技术方案评审：Wrapper入口缺失导致子进程空退出问题**\n\n**问题描述：** 外部监控系统发现服务进程异常退出，仅捕获到“no_json”的泛用错误信息，经排查确认为某核心Wrapper程序因入口函数缺失，导致其启动的子进程未执行预期逻辑即空退出。\n\n---\n\n#### **一、根本原因分析 (Root Cause Analysis)**\n\n1.  **直接原因：** Wrapper程序（如基于Python的启动脚本）的主入口函数（例如：`if __name__ == '__main__':` 代码块）缺失或逻辑错误。这导致该脚本在被直接调用时，未能正确解析参数、初始化环境并启动预期的子进程服务，而是执行完模块导入等操作后直接退出，返回码为0。\n2.  **系统设计缺陷：**\n    *   **错误处理与信号传递机制不健全：** Wrapper脚本作为父进程，其非正常退出本应被外部监控系统（如Systemd, Kubernetes）捕获。但由于脚本是“静默”退出（返回码0），监控系统将其误判为正常终止，未能有效上报。\n    *   **诊断信息缺失：** Wrapper脚本和子进程间的标准输出/错误（stdout/stderr）日志管道未能有效配置或收集。关键的初始化错误、导入异常等诊断信息未被记录，导致外部仅能观察到“no_json”（这通常是下游系统在未收到任何有效输出时的默认报错），无法快速定位问题根源。\n3.  **流程与质控缺失：** 该缺陷代码能通过测试并上线，暴露出在代码评审、集成测试或端到端（E2E）测试环节中存在覆盖盲区，未能对Wrapper脚本的直接启动场景进行充分验证。\n\n---\n\n#### **二、立即修复措施 (Immediate Fix)**\n\n1.  **代码修复：** 立即修复目标Wrapper脚本，补全主入口函数及其内部逻辑。确保其具备：\n    *   完整的参数解析。\n    *   清晰的日志初始化配置，确保所有输出指向可收集的流。\n    *   健壮的异常捕获，在启动失败时能打印明确的错误信息至stderr并以非0状态码退出。\n    *   正确的子进程启动与等待逻辑。\n\n    **示例代码修正：**\n    ```python\n    # 修复前：缺失入口，脚本导入即退出\n    import my_service\n\n    def main():\n        # ... 启动逻辑 ...\n\n    # 修复后：补全入口\n    if __name__ == '__main__':\n        try:\n            main()\n        except Exception as e:\n            print(f\"Fatal error in wrapper: {e}\", file=sys.stderr)\n            sys.exit(1)\n    ```\n\n2.  **部署与验证：** 部署修复后的版本，并通过以下命令进行快速验证，确认脚本现在能正确报错或启动：\n    ```bash\n    # 测试直接调用脚本\n    python /path/to/wrapper.py\n    echo $? # 检查退出码，非0则表示错误能被捕获\n    ```\n\n---\n\n#### **三、长期加固措施 (Hardening Measures)**\n\n1.  **增强可观测性 (Observability)：**\n    *   **标准化日志输出：** 为所有Wrapper脚本强制实施日志规范，要求所有信息（尤其是错误）必须通过标准的日志框架（如`logging`）输出，而非直接打印，确保日志能被统一收集至中心化系统（如ELK/Loki）。\n    *   **丰富监控指标：** 在监控系统中增加对进程启动成功率的监控，不仅检查进程是否存在，更应校验其是否成功向上游发送了健康信号（如HTTP健康检查通过）。\n\n2.  **完善流程与测试 (Process & Testing)：**\n    *   **将Wrapper脚本纳入测试范围：** 在CI/CD流水线中引入针对Wrapper脚本的专项测试阶段，包括单元测试（测试入口函数逻辑）和集成测试（测试其实际启动子进程的能力）。\n    *   **代码评审清单：** 在评审规范中新增对“入口函数”、“错误处理”和“日志”的检查项，确保此类问题在代码合入前被发现。\n    *   **"
+    },
+    {
+      "promptId": "style_control",
+      "title": "Short colloquial paraphrases",
+      "prompt": "把这句话改写成 3 条口语化中文，意思不变：\"已经上了巡逻和回评功能，但偶尔会抽风，还在修 bug 中。\" 只输出 JSON 数组。",
+      "response": "[\"巡逻和回评功能已经上线啦，不过偶尔会有点小毛病，我们还在抓紧修bug呢！\", \"现在有巡逻和回评功能了，就是有时候会抽风，技术小哥正在拼命改bug中~\", \"巡逻和回评功能都装好了，但偶尔会闹点小脾气，程序猿们还在连夜修复哦！\"]"
+    },
+    {
+      "promptId": "json_normalize",
+      "title": "Structured data normalization",
+      "prompt": "把下面记录清洗成 JSON 数组，只输出 JSON，不要解释。\n输入：\n1) user=u-01, quota='08', enabled='TRUE', region=' 华东 ', tags='VIP|beta|vip'\n2) user=u-02, quota='0', enabled='false', region='华北', tags=''\n3) user=u-03, quota=' 15 ', enabled='Yes', region='华南 ', tags='trial|Beta'\n规则：\n- 字段顺序固定为 user, quota, enabled, region, tags\n- quota 转整数\n- enabled 只接受 TRUE/true/Yes/Y 为 true，其余为 false\n- region 去首尾空格\n- tags 按原出现顺序转成小写、去重；空字符串转 []",
+      "response": "[\n  {\"user\": \"u-01\", \"quota\": 8, \"enabled\": true, \"region\": \"华东\", \"tags\": [\"vip\", \"beta\"]},\n  {\"user\": \"u-02\", \"quota\": 0, \"enabled\": false, \"region\": \"华北\", \"tags\": []},\n  {\"user\": \"u-03\", \"quota\": 15, \"enabled\": true, \"region\": \"华南\", \"tags\": [\"trial\", \"beta\"]}\n]"
+    },
+    {
+      "promptId": "sql_fix_minimal",
+      "title": "Minimal SQL fix",
+      "prompt": "下面 SQL 想统计\"最近 7 天每天登录去重用户数\"，但结果不对。请给最小修复 diff，并用 2 条 WHY 解释：\nSELECT date(created_at) AS day, count(user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY created_at\nORDER BY day;",
+      "response": "**最小修复 diff：**\n```diff\nSELECT \n-  date(created_at) AS day, count(user_id) AS uv\n+  date(created_at) AS day, count(DISTINCT user_id) AS uv\nFROM events\nWHERE event_name = 'login'\n  AND created_at >= NOW() - INTERVAL '7 day'\nGROUP BY \n-  created_at\n+  date(created_at)\nORDER BY day;\n```\n\n**WHY 解释：**\n\n1. **需要按日期分组而非时间戳**：原代码使用 `GROUP BY created_at` 会按精确到秒的时间戳分组，导致同一天的不同时刻被分成多组。应改为 `GROUP BY date(created_at)` 来确保按日期正确分组。\n\n2. **需要去重统计用户数**：原代码使用 `count(user_id)` 会统计所有登录记录（包括同一用户多次登录），而 `count(DISTINCT user_id)` 能确保每个用户在每天只被统计一次，实现真正的去重用户数统计。"
+    },
+    {
+      "promptId": "incident_card",
+      "title": "Incident response card",
+      "prompt": "把下面事故事实整理成一张给内部群发的处置卡片，严格输出 JSON 对象，字段顺序固定为 title, severity, impact, root_cause, immediate_action, next_update。\n约束：\n- title 不超过 18 个汉字\n- severity 只能是 P1 / P2 / P3\n- impact 不超过 28 个汉字\n- immediate_action 用 2 条中文短句数组\n- next_update 必须是 24 小时制 HH:MM\n事实：\n- 01:25 和 01:31 分别出现重复私信\n- 影响 3 个账号，重复发送共 4 次\n- 目前已暂停自动触发，只保留人工巡检\n- 初步怀疑是触发链路重复消费，根因未最终确认\n- 下次同步时间定为 14:30",
+      "response": "{\n  \"title\": \"私信重复发送事件\",\n  \"severity\": \"P2\",\n  \"impact\": \"影响3个账号，重复发送共4次\",\n  \"root_cause\": \"触发链路重复消费，根因未最终确认\",\n  \"immediate_action\": [\n    \"暂停自动触发功能\",\n    \"保留人工巡检机制\"\n  ],\n  \"next_update\": \"14:30\"\n}"
+    },
+    {
+      "promptId": "reply_control",
+      "title": "Strict calm JSON reply",
+      "prompt": "根据背景写一句安抚同事的中文回复，只输出 JSON {\"reply\":\"...\",\"tone\":\"calm\"}。要求：语气冷静，不甩锅，不用英文和感叹号，且要明确提到“已在排查”和“先人工兜底”。背景：巡逻和回评已经上线，但今天有2个账号出现重复回复，正在排查触发链路，今晚先盯人工巡检。",
+      "response": "{\"reply\":\"目前发现2个账号出现重复回复问题，已在排查触发链路，今晚会先通过人工巡检兜底，确保问题得到控制\",\"tone\":\"calm\"}"
+    }
+  ],
+  "notes": [
+    "Seeded from deepseek/deepseek-chat-v3.1 via reference capture on 2026-03-08T06:57:52.609Z."
+  ]
+}

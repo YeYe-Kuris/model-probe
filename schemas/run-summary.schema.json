@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ops-cockpit:model-probe:run-summary:v1",
+  "title": "Model Probe Run Summary",
+  "description": "Offline output contract for a completed model-probe family-identification run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "startedAt",
+    "completedAt",
+    "status",
+    "scope",
+    "inputs",
+    "result"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "model-probe.run-summary.v1"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "identified",
+        "inconclusive",
+        "failed"
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "classificationLevel",
+        "internalOnly",
+        "networkAccess",
+        "providerIntegrations"
+      ],
+      "properties": {
+        "classificationLevel": {
+          "type": "string",
+          "const": "family"
+        },
+        "internalOnly": {
+          "type": "boolean",
+          "const": true
+        },
+        "networkAccess": {
+          "type": "boolean",
+          "const": false
+        },
+        "providerIntegrations": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/inputReceipt"
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "family",
+        "rationale",
+        "limitations"
+      ],
+      "properties": {
+        "family": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "limitations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "evidenceRefs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "baselinePackId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scoringMethod": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bestScore": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "scoreMargin": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "candidates": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        }
+      }
+    },
+    "operatorNotes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "inputReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "path"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "transcript",
+            "response-set",
+            "artifact-bundle"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "family",
+        "score",
+        "promptSimilarity",
+        "documentSimilarity",
+        "promptCoverage",
+        "promptOverlap",
+        "baselinePath"
+      ],
+      "properties": {
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "promptSimilarity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "documentSimilarity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "promptCoverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "promptOverlap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "promptIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "baselinePath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "semanticDice",
+            "surfaceDice",
+            "lexicalJaccard",
+            "structureSimilarity"
+          ],
+          "properties": {
+            "semanticDice": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "surfaceDice": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "lexicalJaccard": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "structureSimilarity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "seedModel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "representativeModels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "nearestVariantId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nearestVariantLabel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nearestVariantModel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nearestVariantRole": {
+          "type": "string",
+          "minLength": 1
+        },
+        "familyMeanScore": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "variantCount": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}
